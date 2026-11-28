@@ -1,0 +1,264 @@
+//minimal ST7735R driver (Adafruit 1.8" TFT, product 358/802/512 family) over SPI
+#include "st7735.h"
+#include "pins.h"
+#include "pico/stdlib.h"
+#include "hardware/spi.h"
+#include <string.h>
+#include <stdbool.h>
+
+#define TFT_BAUD 16000000
+#define TFT_MADCTL 0x68//landscape; try 0xA8/0x60/0xC8 if flipped; clear bit 3 (0x08) if red/blue swap
+#define TFT_COL_OFF 0//1.8" "green tab" boards need (2,1); "red/black tab" need (0,0)
+#define TFT_ROW_OFF 0
+
+static inline void cs_lo(void)
+{
+    gpio_put(PIN_TFT_CS, 0);
+}
+
+static inline void cs_hi(void)
+{
+    gpio_put(PIN_TFT_CS, 1);
+}
+
+static void begin(void)
+{
+    spi_set_baudrate(SPI_PORT, TFT_BAUD);
+}
+
+static void cmd(uint8_t c)
+{
+    gpio_put(PIN_TFT_DC, 0);
+    cs_lo();
+    spi_write_blocking(SPI_PORT, &c, 1);
+    cs_hi();
+}
+
+static void cmd_data(uint8_t c, const uint8_t *d, size_t n)
+{
+    gpio_put(PIN_TFT_DC, 0);
+    cs_lo();
+    spi_write_blocking(SPI_PORT, &c, 1);
+
+    gpio_put(PIN_TFT_DC, 1);
+    if (n) {
+        spi_write_blocking(SPI_PORT, d, n);
+    }
+
+    cs_hi();
+}
+
+static void set_window(int x0, int y0, int x1, int y1)
+{
+    uint8_t a[4];
+
+    a[0] = 0;
+    a[1] = x0 + TFT_COL_OFF;
+    a[2] = 0;
+    a[3] = x1 + TFT_COL_OFF;
+    cmd_data(0x2A, a, 4);
+
+    a[1] = y0 + TFT_ROW_OFF;
+    a[3] = y1 + TFT_ROW_OFF;
+    cmd_data(0x2B, a, 4);
+}
+
+static void stream_color(uint16_t color, uint32_t count)
+{
+    uint8_t buf[128];
+
+    for (int i = 0; i < 128; i += 2) {
+        buf[i] = color >> 8;
+        buf[i + 1] = color & 0xFF;
+    }
+
+    uint8_t c = 0x2C;
+
+    gpio_put(PIN_TFT_DC, 0);
+    cs_lo();
+    spi_write_blocking(SPI_PORT, &c, 1);
+
+    gpio_put(PIN_TFT_DC, 1);
+    while (count) {
+        uint32_t n = count > 64 ? 64 : count;
+        spi_write_blocking(SPI_PORT, buf, n * 2);
+        count -= n;
+    }
+
+    cs_hi();
+}
+
+void tft_init(void)
+{
+    gpio_init(PIN_TFT_CS);
+    gpio_set_dir(PIN_TFT_CS, GPIO_OUT);
+    gpio_put(PIN_TFT_CS, 1);
+
+    gpio_init(PIN_TFT_DC);
+    gpio_set_dir(PIN_TFT_DC, GPIO_OUT);
+
+    gpio_init(PIN_TFT_RST);
+    gpio_set_dir(PIN_TFT_RST, GPIO_OUT);
+
+    begin();
+
+    gpio_put(PIN_TFT_RST, 1);
+    sleep_ms(10);
+    gpio_put(PIN_TFT_RST, 0);
+    sleep_ms(20);
+    gpio_put(PIN_TFT_RST, 1);
+    sleep_ms(120);
+
+    cmd(0x01);
+    sleep_ms(150);//SWRESET
+
+    cmd(0x11);
+    sleep_ms(150);//SLPOUT
+
+    uint8_t v = 0x05;
+    cmd_data(0x3A, &v, 1);//COLMOD:16 bit
+
+    v = TFT_MADCTL;
+    cmd_data(0x36, &v, 1);//MADCTL
+
+    cmd(0x13);
+    sleep_ms(10);//NORON
+
+    cmd(0x29);
+    sleep_ms(10);//DISPON
+
+    tft_fill(TFT_BLACK);
+}
+
+void tft_fill_rect(int x, int y, int w, int h, uint16_t color)
+{
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+
+    begin();
+    set_window(x, y, x + w - 1, y + h - 1);
+    stream_color(color, (uint32_t)w * h);
+}
+
+void tft_fill(uint16_t color)
+{
+    tft_fill_rect(0, 0, TFT_W, TFT_H, color);
+}
+
+//5x7 font, ASCII 0x20..0x5A (space .. Z), columns LSB = top row
+static const uint8_t font5x7[][5] = {
+    {0x00, 0x00, 0x00, 0x00, 0x00},
+    {0x00, 0x00, 0x5F, 0x00, 0x00},
+    {0x00, 0x07, 0x00, 0x07, 0x00},
+    {0x14, 0x7F, 0x14, 0x7F, 0x14},
+    {0x24, 0x2A, 0x7F, 0x2A, 0x12},
+    {0x23, 0x13, 0x08, 0x64, 0x62},
+    {0x36, 0x49, 0x55, 0x22, 0x50},
+    {0x00, 0x05, 0x03, 0x00, 0x00},
+    {0x00, 0x1C, 0x22, 0x41, 0x00},
+    {0x00, 0x41, 0x22, 0x1C, 0x00},
+    {0x14, 0x08, 0x3E, 0x08, 0x14},
+    {0x08, 0x08, 0x3E, 0x08, 0x08},
+    {0x00, 0x50, 0x30, 0x00, 0x00},
+    {0x08, 0x08, 0x08, 0x08, 0x08},
+    {0x00, 0x60, 0x60, 0x00, 0x00},
+    {0x20, 0x10, 0x08, 0x04, 0x02},
+    {0x3E, 0x51, 0x49, 0x45, 0x3E},
+    {0x00, 0x42, 0x7F, 0x40, 0x00},
+    {0x42, 0x61, 0x51, 0x49, 0x46},
+    {0x21, 0x41, 0x45, 0x4B, 0x31},
+    {0x18, 0x14, 0x12, 0x7F, 0x10},
+    {0x27, 0x45, 0x45, 0x45, 0x39},
+    {0x3C, 0x4A, 0x49, 0x49, 0x30},
+    {0x01, 0x71, 0x09, 0x05, 0x03},
+    {0x36, 0x49, 0x49, 0x49, 0x36},
+    {0x06, 0x49, 0x49, 0x29, 0x1E},
+    {0x00, 0x36, 0x36, 0x00, 0x00},
+    {0x00, 0x56, 0x36, 0x00, 0x00},
+    {0x08, 0x14, 0x22, 0x41, 0x00},
+    {0x14, 0x14, 0x14, 0x14, 0x14},
+    {0x00, 0x41, 0x22, 0x14, 0x08},
+    {0x02, 0x01, 0x51, 0x09, 0x06},
+    {0x32, 0x49, 0x79, 0x41, 0x3E},
+    {0x7E, 0x11, 0x11, 0x11, 0x7E},
+    {0x7F, 0x49, 0x49, 0x49, 0x36},
+    {0x3E, 0x41, 0x41, 0x41, 0x22},
+    {0x7F, 0x41, 0x41, 0x22, 0x1C},
+    {0x7F, 0x49, 0x49, 0x49, 0x41},
+    {0x7F, 0x09, 0x09, 0x09, 0x01},
+    {0x3E, 0x41, 0x49, 0x49, 0x7A},
+    {0x7F, 0x08, 0x08, 0x08, 0x7F},
+    {0x00, 0x41, 0x7F, 0x41, 0x00},
+    {0x20, 0x40, 0x41, 0x3F, 0x01},
+    {0x7F, 0x08, 0x14, 0x22, 0x41},
+    {0x7F, 0x40, 0x40, 0x40, 0x40},
+    {0x7F, 0x02, 0x0C, 0x02, 0x7F},
+    {0x7F, 0x04, 0x08, 0x10, 0x7F},
+    {0x3E, 0x41, 0x41, 0x41, 0x3E},
+    {0x7F, 0x09, 0x09, 0x09, 0x06},
+    {0x3E, 0x41, 0x51, 0x21, 0x5E},
+    {0x7F, 0x09, 0x19, 0x29, 0x46},
+    {0x46, 0x49, 0x49, 0x49, 0x31},
+    {0x01, 0x01, 0x7F, 0x01, 0x01},
+    {0x3F, 0x40, 0x40, 0x40, 0x3F},
+    {0x1F, 0x20, 0x40, 0x20, 0x1F},
+    {0x3F, 0x40, 0x38, 0x40, 0x3F},
+    {0x63, 0x14, 0x08, 0x14, 0x63},
+    {0x07, 0x08, 0x70, 0x08, 0x07},
+    {0x61, 0x51, 0x49, 0x45, 0x43},
+};
+
+static void draw_char(int x, int y, char ch, int scale, uint16_t fg, uint16_t bg)
+{
+    if (ch >= 'a' && ch <= 'z') {
+        ch -= 32;
+    }
+
+    if (ch < 0x20 || ch > 'Z') {
+        ch = '?';
+    }
+
+    const uint8_t *g = font5x7[ch - 0x20];
+    int cw = 6 * scale;
+    int chh = 7 * scale;
+
+    static uint8_t buf[6 * 4 * 7 * 4 * 2];//up to scale 4
+
+    for (int row = 0; row < chh; row++) {
+        for (int col = 0; col < cw; col++) {
+            int gx = col / scale;
+            int gy = row / scale;
+            bool on = (gx < 5) && ((g[gx] >> gy) & 1);
+            uint16_t c = on ? fg : bg;
+            int i = (row * cw + col) * 2;
+
+            buf[i] = c >> 8;
+            buf[i + 1] = c & 0xFF;
+        }
+    }
+
+    begin();
+    set_window(x, y, x + cw - 1, y + chh - 1);
+
+    uint8_t c = 0x2C;
+
+    gpio_put(PIN_TFT_DC, 0);
+    cs_lo();
+    spi_write_blocking(SPI_PORT, &c, 1);
+
+    gpio_put(PIN_TFT_DC, 1);
+    spi_write_blocking(SPI_PORT, buf, cw * chh * 2);
+    cs_hi();
+}
+
+void tft_text(int x, int y, const char *s, int scale, uint16_t fg, uint16_t bg)
+{
+    if (scale > 4) {
+        scale = 4;
+    }
+
+    for (; *s; s++, x += 6 * scale) {
+        draw_char(x, y, *s, scale, fg, bg);
+    }
+}
