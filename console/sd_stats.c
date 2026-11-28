@@ -14,7 +14,7 @@ static bool sdhc = false, ready = false;
 
 static inline void cs_lo(void) { gpio_put(PIN_SD_CS, 0); }
 static inline void cs_hi(void) { gpio_put(PIN_SD_CS, 1); }
-static uint8_t xfer(uint8_t b) { uint8_t r; spi_write_read_blocking(SPI_PORT, &b, &r, 1); return r; }
+static uint8_t xfer(uint8_t b) { uint8_t r; spi_write_read_blocking(SD_SPI, &b, &r, 1); return r; }
 static void end_cmd(void) { cs_hi(); xfer(0xFF); }
 
 static uint8_t send_cmd(uint8_t cmd, uint32_t arg) {
@@ -28,8 +28,11 @@ static uint8_t send_cmd(uint8_t cmd, uint32_t arg) {
 }
 
 bool sd_init(void) {
-    gpio_init(PIN_SD_CS); gpio_set_dir(PIN_SD_CS, GPIO_OUT); cs_hi();
-    spi_set_baudrate(SPI_PORT, 400000);
+    gpio_init(PIN_SD_CS); cs_hi(); gpio_set_dir(PIN_SD_CS, GPIO_OUT);
+    spi_init(SD_SPI, 400000);
+    gpio_set_function(PIN_SD_SCK, GPIO_FUNC_SPI);
+    gpio_set_function(PIN_SD_MOSI, GPIO_FUNC_SPI);
+    gpio_set_function(PIN_SD_MISO, GPIO_FUNC_SPI);
     for (int i = 0; i < 10; i++) xfer(0xFF);//>74 clocks with CS high
 
     cs_lo(); uint8_t r = send_cmd(0, 0); end_cmd();
@@ -61,25 +64,25 @@ bool sd_init(void) {
 }
 
 static bool read_block(uint32_t lba, uint8_t *buf) {
-    spi_set_baudrate(SPI_PORT, 10000000);
+    spi_set_baudrate(SD_SPI, 10000000);
     cs_lo();
     if (send_cmd(17, sdhc ? lba : lba * 512) != 0) { end_cmd(); return false; }
     uint8_t t = 0xFF;
     for (int i = 0; i < 20000 && t == 0xFF; i++) t = xfer(0xFF);
     if (t != 0xFE) { end_cmd(); return false; }
-    spi_read_blocking(SPI_PORT, 0xFF, buf, 512);
+    spi_read_blocking(SD_SPI, 0xFF, buf, 512);
     xfer(0xFF); xfer(0xFF);
     end_cmd();
     return true;
 }
 
 static bool write_block(uint32_t lba, const uint8_t *buf) {
-    spi_set_baudrate(SPI_PORT, 10000000);
+    spi_set_baudrate(SD_SPI, 10000000);
     cs_lo();
     if (send_cmd(24, sdhc ? lba : lba * 512) != 0) { end_cmd(); return false; }
     xfer(0xFF);
     xfer(0xFE);
-    spi_write_blocking(SPI_PORT, buf, 512);
+    spi_write_blocking(SD_SPI, buf, 512);
     xfer(0xFF); xfer(0xFF);
     bool ok = (xfer(0xFF) & 0x1F) == 0x05;
     for (int i = 0; i < 500000 && ok; i++) if (xfer(0xFF) == 0xFF) break;//wait while busy

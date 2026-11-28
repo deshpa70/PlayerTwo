@@ -1,11 +1,17 @@
-; Shifts one pixel-pair (6 bits: R1 G1 B1 R2 G2 B2) per 2 PIO cycles and pulses CLK.
 ; Latch / OE / row address are handled by the CPU (core 1) between rows.
 .program hub75_data
 .side_set 1
 
 .wrap_target
+    set y, 15     side 0      ; 16 words per row pair
+word:
+    set x, 3      side 0      ; four pixels per word
+pixel:
     out pins, 6   side 0      ; present data, CLK low
     out null, 2   side 1      ; CLK high (data held), discard pad bits
+    jmp x-- pixel side 0
+    jmp y-- word  side 0
+    irq wait 0    side 0      ; CPU latches after the 64th clock
 .wrap
 
 % c-sdk {
@@ -14,7 +20,7 @@ static inline void hub75_data_program_init(PIO pio, uint sm, uint offset,
     pio_sm_config c = hub75_data_program_get_default_config(offset);
     sm_config_set_out_pins(&c, data_base, 6);
     sm_config_set_sideset_pins(&c, clk_pin);
-    sm_config_set_out_shift(&c, true, true, 8);          // shift right, autopull every 8 bits
+    sm_config_set_out_shift(&c, true, true, 32);         // four padded pixel pairs per FIFO word
     sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
     sm_config_set_clkdiv(&c, div);
     for (uint i = 0; i < 6; i++) pio_gpio_init(pio, data_base + i);

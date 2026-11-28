@@ -1,13 +1,22 @@
 cmake_minimum_required(VERSION 3.13)
-set(PICO_BOARD pico2 CACHE STRING "Board type")
+set(PICO_BOARD proton CACHE STRING "Board type")
+list(APPEND PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/../common)
 include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
 project(player_two_console C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
-add_executable(player_two_console main.c hub75.c st7735.c sd_stats.c)
-pico_generate_pio_header(player_two_console ${CMAKE_CURRENT_LIST_DIR}/hub75.pio)
+add_library(hub75 INTERFACE)
+target_sources(hub75 INTERFACE ${CMAKE_CURRENT_LIST_DIR}/hub75.c)
+target_link_libraries(hub75 INTERFACE pico_stdlib pico_multicore hardware_pio)
+pico_generate_pio_header(hub75 ${CMAKE_CURRENT_LIST_DIR}/hub75.pio)
+
+add_executable(player_two_console main.c st7735.c sd_stats.c)
 target_include_directories(player_two_console PRIVATE ../common)
 target_link_libraries(player_two_console
-    pico_stdlib pico_multicore hardware_pio hardware_spi hardware_uart)
+    hub75 hardware_spi hardware_uart)
 pico_add_extra_outputs(player_two_console)
+
+add_executable(matrix_scan EXCLUDE_FROM_ALL matrix_scan.c)
+target_link_libraries(matrix_scan hub75)
+pico_add_extra_outputs(matrix_scan)

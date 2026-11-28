@@ -8,7 +8,6 @@
 #include <math.h>
 #include "pico/stdlib.h"
 #include "pico/multicore.h"
-#include "hardware/spi.h"
 #include "hardware/uart.h"
 #include "pins.h"
 #include "protocol.h"
@@ -41,7 +40,7 @@ typedef struct {
     uart_inst_t *uart;
     pp_parser_t parser;
     int16_t tilt_cdeg;
-    uint64_t last_rx_us;
+    uint64_t last_rx_us, stream_since_us;
     uint8_t tx_seq;
 } ctrl_t;
 
@@ -53,7 +52,7 @@ static int score[2];
 static float paddle_y[2] = {12, 12};
 static float bx, by, bvx, bvy;
 static uint32_t rally, hits_game, best_rally_game;
-static uint64_t serve_until_us, hold_start_us, state_since_us, reconnect_since_us;
+static uint64_t serve_until_us, hold_start_us, state_since_us;
 static int winner;
 
 //controllers
@@ -64,10 +63,10 @@ static void uart_setup(void) {
     uart_init(CTRL1_UART, PP_BAUD);
     uart_init(CTRL2_UART, PP_BAUD);
 
-    gpio_set_function(CTRL1_TX, GPIO_FUNC_UART);
-    gpio_set_function(CTRL1_RX, GPIO_FUNC_UART);
-    gpio_set_function(CTRL2_TX, GPIO_FUNC_UART);
-    gpio_set_function(CTRL2_RX, GPIO_FUNC_UART);
+    gpio_set_function(CTRL1_TX, UART_FUNCSEL_NUM(CTRL1_UART, CTRL1_TX));
+    gpio_set_function(CTRL1_RX, UART_FUNCSEL_NUM(CTRL1_UART, CTRL1_RX));
+    gpio_set_function(CTRL2_TX, UART_FUNCSEL_NUM(CTRL2_UART, CTRL2_TX));
+    gpio_set_function(CTRL2_RX, UART_FUNCSEL_NUM(CTRL2_UART, CTRL2_RX));
 
     for (int i = 0; i < 2; i++) {
         uart_set_format(ctrl[i].uart, 8, 1, UART_PARITY_NONE);
@@ -82,8 +81,12 @@ static void poll_controllers(void) {
 
             if (pp_parse_byte(&ctrl[i].parser, uart_getc(ctrl[i].uart), &f) &&
                 f.type == PP_TILT) {
+                uint64_t now = time_us_64();
+                if (!ctrl[i].last_rx_us || now - ctrl[i].last_rx_us >= LINK_TIMEOUT_US) {
+                    ctrl[i].stream_since_us = now;
+                }
                 ctrl[i].tilt_cdeg = (int16_t)(f.a | (f.b << 8));
-                ctrl[i].last_rx_us = time_us_64();
+                ctrl[i].last_rx_us = now;
             }
         }
     }
@@ -197,6 +200,7 @@ static void step_ball(uint64_t now) {
         return;
     }
 
+    float prev_x = bx;
     bx += bvx;
     by += bvy;
 
@@ -214,8 +218,8 @@ static void step_ball(uint64_t now) {
         bool left = (p == 0);
 
         bool reaching = left ?
-            (bvx < 0 && bx <= PADDLE_W) :
-            (bvx > 0 && bx + 2 >= MATRIX_W - PADDLE_W);
+            (prev_x > PADDLE_W && bx <= PADDLE_W) :
+            (prev_x + 2 < MATRIX_W - PADDLE_W && bx + 2 >= MATRIX_W - PADDLE_W);
 
         if (!reaching) {
             continue;
@@ -273,13 +277,12 @@ static void step_ball(uint64_t now) {
 }
 
 static void game_tick(uint64_t now) {
-    update_paddles();
-
     bool c0 = connected(0, now);
     bool c1 = connected(1, now);
 
     switch (state) {
         case ST_MENU:
+            update_paddles();
             if (start_gesture(now)) {
                 hold_start_us = 0;
                 new_game(now);
@@ -287,27 +290,22 @@ static void game_tick(uint64_t now) {
             break;
 
         case ST_PLAYING:
-            if (!c0 || !c1) {
-                reconnect_since_us = 0;
+            //A controller can reconnect between game ticks after a full timeout.
+            if (!c0 || !c1 || ctrl[0].stream_since_us > state_since_us ||
+                ctrl[1].stream_since_us > state_since_us) {
                 set_state(ST_PAUSED, now);//cable pulled->pause
                 break;
             }
 
+            update_paddles();
             step_ball(now);
             break;
 
         case ST_PAUSED:
-            if (c0 && c1) {
-                if (!reconnect_since_us) {
-                    reconnect_since_us = now;
-                }
-
-                if (now - reconnect_since_us > RESUME_DELAY_US) {
-                    serve_until_us = now + 500000;
-                    set_state(ST_PLAYING, now);
-                }
-            } else {
-                reconnect_since_us = 0;
+            if (c0 && c1 && now - ctrl[0].stream_since_us >= RESUME_DELAY_US &&
+                now - ctrl[1].stream_since_us >= RESUME_DELAY_US) {
+                serve_until_us = now + 500000;
+                set_state(ST_PLAYING, now);
             }
             break;
 
@@ -479,12 +477,6 @@ static void ui_update(uint64_t now) {
 
 //main
 int main(void) {
-    spi_init(SPI_PORT, 400000);
-
-    gpio_set_function(PIN_SPI_SCK, GPIO_FUNC_SPI);
-    gpio_set_function(PIN_SPI_MOSI, GPIO_FUNC_SPI);
-    gpio_set_function(PIN_SPI_MISO, GPIO_FUNC_SPI);
-
     hub75_init();
     multicore_launch_core1(hub75_core1_entry);
 

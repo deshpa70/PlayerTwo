@@ -15,7 +15,7 @@ typedef enum {
 } pp_type_t;
 
 //DRV2605L library effect IDs used by game
-#define FX_HIT1 1//strong click 100%
+#define FX_HIT 1//strong click 100%
 #define FX_SCORE 14//strong buzz 100%
 #define FX_WIN 10//double click 100%
 #define FX_LOSE 47//buzz 100%

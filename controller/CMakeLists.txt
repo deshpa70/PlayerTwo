@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.13)
-set(PICO_BOARD pico2 CACHE STRING "Board type")   # RP2350 - change if Proton SDK ships its own board file
+set(PICO_BOARD proton CACHE STRING "Board type")
+list(APPEND PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/../common)
 include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
 project(player_two_controller C CXX ASM)
 set(CMAKE_C_STANDARD 11)

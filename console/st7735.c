@@ -6,7 +6,7 @@
 #include <string.h>
 #include <stdbool.h>
 
-#define TFT_BAUD 16000000
+#define TFT_BAUD 12000000
 #define TFT_MADCTL 0x68//landscape; try 0xA8/0x60/0xC8 if flipped; clear bit 3 (0x08) if red/blue swap
 #define TFT_COL_OFF 0//1.8" "green tab" boards need (2,1); "red/black tab" need (0,0)
 #define TFT_ROW_OFF 0
@@ -21,16 +21,11 @@ static inline void cs_hi(void)
     gpio_put(PIN_TFT_CS, 1);
 }
 
-static void begin(void)
-{
-    spi_set_baudrate(SPI_PORT, TFT_BAUD);
-}
-
 static void cmd(uint8_t c)
 {
     gpio_put(PIN_TFT_DC, 0);
     cs_lo();
-    spi_write_blocking(SPI_PORT, &c, 1);
+    spi_write_blocking(TFT_SPI, &c, 1);
     cs_hi();
 }
 
@@ -38,11 +33,11 @@ static void cmd_data(uint8_t c, const uint8_t *d, size_t n)
 {
     gpio_put(PIN_TFT_DC, 0);
     cs_lo();
-    spi_write_blocking(SPI_PORT, &c, 1);
+    spi_write_blocking(TFT_SPI, &c, 1);
 
     gpio_put(PIN_TFT_DC, 1);
     if (n) {
-        spi_write_blocking(SPI_PORT, d, n);
+        spi_write_blocking(TFT_SPI, d, n);
     }
 
     cs_hi();
@@ -76,12 +71,12 @@ static void stream_color(uint16_t color, uint32_t count)
 
     gpio_put(PIN_TFT_DC, 0);
     cs_lo();
-    spi_write_blocking(SPI_PORT, &c, 1);
+    spi_write_blocking(TFT_SPI, &c, 1);
 
     gpio_put(PIN_TFT_DC, 1);
     while (count) {
         uint32_t n = count > 64 ? 64 : count;
-        spi_write_blocking(SPI_PORT, buf, n * 2);
+        spi_write_blocking(TFT_SPI, buf, n * 2);
         count -= n;
     }
 
@@ -91,18 +86,20 @@ static void stream_color(uint16_t color, uint32_t count)
 void tft_init(void)
 {
     gpio_init(PIN_TFT_CS);
-    gpio_set_dir(PIN_TFT_CS, GPIO_OUT);
     gpio_put(PIN_TFT_CS, 1);
+    gpio_set_dir(PIN_TFT_CS, GPIO_OUT);
+
+    spi_init(TFT_SPI, TFT_BAUD);
+    gpio_set_function(PIN_TFT_SCK, GPIO_FUNC_SPI);
+    gpio_set_function(PIN_TFT_MOSI, GPIO_FUNC_SPI);
 
     gpio_init(PIN_TFT_DC);
+    gpio_put(PIN_TFT_DC, 1);
     gpio_set_dir(PIN_TFT_DC, GPIO_OUT);
 
     gpio_init(PIN_TFT_RST);
-    gpio_set_dir(PIN_TFT_RST, GPIO_OUT);
-
-    begin();
-
     gpio_put(PIN_TFT_RST, 1);
+    gpio_set_dir(PIN_TFT_RST, GPIO_OUT);
     sleep_ms(10);
     gpio_put(PIN_TFT_RST, 0);
     sleep_ms(20);
@@ -136,7 +133,6 @@ void tft_fill_rect(int x, int y, int w, int h, uint16_t color)
         return;
     }
 
-    begin();
     set_window(x, y, x + w - 1, y + h - 1);
     stream_color(color, (uint32_t)w * h);
 }
@@ -238,17 +234,16 @@ static void draw_char(int x, int y, char ch, int scale, uint16_t fg, uint16_t bg
         }
     }
 
-    begin();
     set_window(x, y, x + cw - 1, y + chh - 1);
 
     uint8_t c = 0x2C;
 
     gpio_put(PIN_TFT_DC, 0);
     cs_lo();
-    spi_write_blocking(SPI_PORT, &c, 1);
+    spi_write_blocking(TFT_SPI, &c, 1);
 
     gpio_put(PIN_TFT_DC, 1);
-    spi_write_blocking(SPI_PORT, buf, cw * chh * 2);
+    spi_write_blocking(TFT_SPI, buf, cw * chh * 2);
     cs_hi();
 }
 

@@ -11,5 +11,5 @@ void hub75_init(void);
 void hub75_clear(void);
 void hub75_pixel(int x, int y, uint8_t c);
 void hub75_rect(int x, int y, int w, int h, uint8_t c);
-void hub75_present(void);//publish back buf to refresh loop
+void hub75_present(void);//wait for core 1 to take this frame at the next scan boundary
 void hub75_core1_entry(void);//run on core 1: never returns
