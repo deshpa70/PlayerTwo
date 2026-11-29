@@ -1,81 +1,155 @@
-# Player Two wiring
+# Player Two | Wiring and bench checks
 
-Use the GP numbers printed on the Proton. The kit display target is Purdue's MSP2202 with an ILI9341 controller. This map has been checked against the RP2350B pin functions. Electrical operation still needs a bench test.
+Build one subsystem at a time. Steps 1–11 follow the firmware milestones. Each **Pass** describes something you can see, measure or feel. Mark a step complete after you observe it on the hardware. A working paddle confirms tilt data reaches the console. The paddle-hit test separately checks the return wire to the motor driver.
 
-## Console Proton
+## 1. Identify the boards and firmware
 
-| Connector or signal | Console pins in the same order |
-|---|---|
-| HUB75 input R1, G1, B1, R2, G2, B2 | GP2, GP3, GP4, GP5, GP6, GP7 |
-| HUB75 CLK | GP8 |
-| HUB75 A, B, C, D | GP9, GP10, GP11, GP12 |
-| HUB75 LAT (STB), OE | GP13, GP14 |
-| TFT header nRESET, CS, SCK, SDI (MOSI), DC | GP16, GP17, GP18, GP19, GP20 |
-| SD header SD_MISO, SD_CS, SD_CLK, SD_MOSI | GP40, GP41, GP42, GP43 |
+Label the Protons **Console**, **P1** and **P2**. Use the GP numbers printed on the board. Identify 3V3 and GND before placing any jumper. [Purdue Proton header diagram](https://ece362-purdue.github.io/proton-labs/assets/Proton%20Pinout%20Diagram.pdf)
 
-**Matrix.** Connect the thirteen signals to the HUB75 **input** through the planned 3.3 V to 5 V buffers (two 74AHCT245s, or a buffered adapter). Power the panel at its power connector with a regulated 5 V supply rated for at least 4 A. Connect supply, buffer, panel, and console grounds together. [Panel specification](https://www.adafruit.com/product/2279) · [HUB75 buffer reference](https://learn.adafruit.com/adafruit-triple-led-matrix-bonnet-for-raspberry-pi-with-hub75/pinouts)
+Gather the 64 × 32 HUB75 panel and its power lead, regulated 5 V supply rated for at least 4 A, two 20-pin SN74AHCT245 buffers or a compatible buffered adapter, MSP2202 TFT, dedicated microSD card, two BNO055 breakouts, two DRV2605L breakouts, two mini disc motors, USB leads and jumper wires. For the two-chip build, gather one 0.1 µF capacitor per buffer. The TFT needs 0.1 µF and 10 µF capacitors and the SD connection needs a 10 kΩ resistor.
 
-**TFT and SD.** On the TFT header, connect VCC and LED to 3V3 and GND to ground. Place 0.1 µF and 10 µF across the supply near the display. Leave TFT SDO open. On the separate SD header, connect a 10 kΩ pull-up from SD_MISO to 3V3 and leave FLASH_CS open. The TFT uses SPI0 at 12 MHz. SD uses SPI1 and starts at 400 kHz. [Purdue MSP2202 guide](https://github.com/ece362-purdue/proton-labs/blob/main/project-lcd/README.md) · [Purdue wiring diagram](https://raw.githubusercontent.com/ece362-purdue/proton-labs/main/project-lcd/images/wiring.png)
+Flash one board at a time using the lab’s UF2 procedure. In USB boot mode, copy the indicated UF2 to the board’s mounted drive and let it reboot.
 
-## Matrix bench test
-
-1. Connect the console and panel using the table above. Only these two devices are needed.
-2. After the README's console CMake setup, run `cmake --build console/build --target matrix_scan`. Flash `console/build/matrix_scan.uf2` onto the console Proton.
-3. Face the panel. For two seconds, check for red and green upper corners, blue and yellow lower corners, and a white center mark. Then watch the cyan vertical line move through all 64 columns and repeat. It should stay straight across the center seam; the corners should stay steady.
-
-With a logic analyzer, expect 64 CLK rising edges per LAT pulse, row addresses 0–15 in order, and OE high while LAT is pulsed. Flash `player_two_console.uf2` to return to the game. The two cores exchange frame ownership using SDK semaphores. [Pico SDK synchronization](https://www.raspberrypi.com/documentation/pico-sdk/high_level.html#pico_sync) · [RP2350 datasheet, PIO](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf)
-
-## Both handheld Protons
-
-| Handheld pin | Connection |
-|---|---|
-| GP4, GP5 | SDA, SCL on both the BNO055 and DRV2605L (I2C0) |
-| 3V3, GND | VIN and GND on both breakouts |
-| GP8 (UART1 TX), GP9 (UART1 RX) | Player cable as listed below |
-| DRV2605L motor + and − | Local vibration motor leads |
-
-Each handheld has its own bus. Leave the BNO055 at its default 0x28 address; the haptic driver uses 0x5A. Both Adafruit breakouts provide I2C pull-ups. [BNO055 pinout](https://learn.adafruit.com/adafruit-bno055-absolute-orientation-sensor/pinouts) · [DRV2605L pinout](https://learn.adafruit.com/adafruit-drv2605-haptic-controller-breakout/pinouts)
-
-| Link | Tilt to console | Haptic commands to handheld |
+| Board | First image | When to change it |
 |---|---|---|
-| Player 1 | Handheld GP8 TX → console GP29 RX | Console GP28 TX → handheld GP9 RX |
-| Player 2 | Handheld GP8 TX → console GP37 RX | Console GP36 TX → handheld GP9 RX |
+| Console | console/build/matrix_scan.uf2 | After step 3, flash console/build/player_two_console.uf2. |
+| P1 and P2 | controller/build/player_two_controller.uf2 | Use this same image throughout. The console port selects the player. |
 
-Connect a ground wire on each cable. With each Proton powered by USB, the player cable carries TX, RX, and ground. Both links use 115200 baud, 8 data bits, no parity, and one stop bit. GP0/GP1 are free for the probe connection. The console already uses both hardware UARTs for gameplay, so keep UART stdio disabled on game links.
+**Pass.** The correct image copied to each labeled board and it rebooted. The first visible proof of the console image is the test pattern in step 3.
 
-## Handheld tilt bench test
+## 2. Set up power and ground
 
-1. Wire one Proton and BNO055 as above and flash `controller/build/player_two_controller.uf2`. For this test the haptic motor and console can stay disconnected.
-2. Connect a logic analyzer to handheld GP8 (TX) and GND. Decode UART at 115200 baud, 8N1. Each tilt packet is six bytes: `A5 01 low high seq crc`. Read `low high` as a signed little-endian value in hundredths of a degree.
-3. Hold the breakout flat, then roll it slowly in both directions. Expect near zero at level, about +3000 at +30° (`B8 0B`), and about −3000 at −30° (`48 F4`). Holding still should continue to produce packets about 10 ms apart. With the sensor absent at power-up, expect silence on GP8. Restore wiring with power off and repeat.
+1. Disconnect USB and switch off the panel supply before adding wires. Power each Proton from its own USB connection. Its local 3V3 rail supplies the handheld breakouts or the TFT.
+2. Run the panel supply’s +5 V and return directly to the panel’s marked power connector using its power lead. Take buffer power from that 5 V supply. Keep panel current off the breadboard and Proton headers.
+3. Join panel ground, buffer ground and console GND. Connect the HUB75 signal-header GND pins to this common ground. Each player cable will add a ground between its handheld and the console. Keep the three boards’ positive rails separate.
 
-Register addresses, fusion mode, mode-switch times and roll scaling follow Bosch sections 3.3, 3.6.5.4 and 4.3. The driver uses Pico SDK I2C transfers with a repeated start and a 5 ms timeout per transfer. [Bosch BNO055 datasheet, rev. 1.8](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bno055-ds000.pdf) · [Pico SDK I2C API](https://www.raspberrypi.com/documentation/pico-sdk/hardware.html#hardware_i2c)
+**Pass.** With all power off, a meter shows continuity between the intended ground points. Check polarity at the disconnected panel plug under power and confirm about +5 V. Check about +3.3 V between each Proton’s 3V3 and GND. Power down before inserting connectors. If a reading has the wrong sign or voltage, trace that supply before continuing.
 
-## One-paddle bench test
+## 3. Wire the matrix and test the scan
 
-1. With power off, connect the matrix to the console and the BNO055 to one handheld. Connect handheld GP8 TX → console GP29 RX, console GP28 TX → handheld GP9 RX, and GND → GND.
-2. Flash `console/build/player_two_console.uf2` on the console and `controller/build/player_two_controller.uf2` on the handheld. Leave player 2 disconnected.
-3. Stay in the menu. Hold the sensor level, then roll it to about −30° and +30°. The red left paddle should settle at center, top, and bottom respectively. Hold each angle briefly and check that it stays there. The cyan right paddle and white ball should stay centered throughout.
+Use the panel’s **INPUT** connector. Identify signal labels on the panel or its matching pinout before connecting the ribbon cable. The map assumes a 64 × 32 panel with four row-address lines, A–D, such as Adafruit 2279. [Panel specification](https://www.adafruit.com/product/2279) · [HUB75 connector orientation](https://learn.adafruit.com/32x16-32x32-rgb-led-matrix/new-wiring)
 
-## Two-player match bench test
+**With two breadboard buffers:** Label the chips U1 and U2. The pin numbers below are for the 20-pin DIP viewed from above, with pin 1 beside the notch or dot. On each chip connect pin 20 (VCC) and pin 1 (DIR) to +5 V. Connect pin 10 (GND) and pin 19 (active-low enable) to ground. Place 0.1 µF between pins 20 and 10 close to each chip. This sends signals from the Proton on side A to the panel on side B. [TI pin diagram and function table](https://www.ti.com/lit/ds/symlink/sn74ahct245.pdf)
 
-1. Flash the game UF2 on the console and the same controller UF2 on both handhelds. Keep the player 1 cable in place. For player 2 connect handheld GP8 TX → console GP37 RX, console GP36 TX → handheld GP9 RX, and GND → GND.
-2. In the menu, tilt each controller separately. Player 1 moves the red left paddle and player 2 moves the cyan right paddle. Both players then hold a roll greater than 40° in either direction for about one second and return to level. Look for 0–0 and the opening serve.
-3. Return the ball with each paddle, then let each player score. A miss on the left should increment the cyan score on the right, and vice versa. Play to seven and check the final score. After two seconds, repeat the hold to return to the menu; release and repeat to start a new match at 0–0.
+| Console GPIO | Buffer input pin → output pin | HUB75 INPUT signal |
+|---|---|---|
+| GP2 | U1 2 → 18 | R1 |
+| GP3 | U1 3 → 17 | G1 |
+| GP4 | U1 4 → 16 | B1 |
+| GP5 | U1 5 → 15 | R2 |
+| GP6 | U1 6 → 14 | G2 |
+| GP7 | U1 7 → 13 | B2 |
+| GP8 | U1 8 → 12 | CLK |
+| GP9 | U1 9 → 11 | A |
+| GP10 | U2 2 → 18 | B |
+| GP11 | U2 3 → 17 | C |
+| GP12 | U2 4 → 16 | D |
+| GP13 | U2 5 → 15 | LAT or STB |
+| GP14 | U2 6 → 14 | OE |
 
-## Disconnect and resume bench test
+Tie unused U2 inputs 7, 8 and 9 to ground and leave outputs 13, 12 and 11 open. **Panel OE goes through GP14.** Buffer pin 19 stays grounded on both chips.
 
-1. Start a two-player rally with the game firmware. Pull the player 1 UART cable while both boards stay powered. After about 250 ms the matrix should show pause bars. Tilt player 2 and check that the paddles, ball, and score stay frozen.
-2. Reconnect player 1. Both controllers must send valid tilt for one continuous second before the bars disappear. After a further half-second the ball should move from the same position, with the same score.
-3. Repeat with player 2. Then pull both cables and reconnect just one: the game should remain paused until the second link also returns.
+**With a buffered adapter:** Use the first and last columns of the table. Route each GP to the adapter’s matching 3.3 V logic input. Follow that adapter’s own power, enable, ground and ribbon-header pinout.
 
-## Paddle-hit vibration bench test
+**Pass.** Power up with the matrix test UF2. Facing the panel, expect red upper left, green upper right, blue lower left, yellow lower right and white at center. After two seconds a cyan line should sweep all 64 columns without a break at the middle. If one color is wrong, trace that half’s RGB wires. If rows repeat, trace A–D. If blank, check power, INPUT orientation, both buffer enables and panel OE. With a logic analyzer, look for 64 clock pulses per latch, addresses 0–15, and OE high during the latch. After it passes, flash the console game UF2.
 
-1. With power off, wire each handheld as shown above. Connect its motor to the DRV2605L motor outputs. Flash the same controller UF2 on both handhelds. Each should click once at startup.
-2. Start a match and return the ball with the red paddle. Feel for one click on player 1 only. Repeat with the cyan paddle for player 2. A wall bounce should be silent on both. Scoring and match end have their own effects.
+## 4. Wire and test each tilt sensor
 
-The mini disc is an ERM motor. The firmware uses ERM open-loop mode, library A and effect 1 (strong click). [TI DRV2605L datasheet, ERM open-loop setup and waveform library](https://www.ti.com/lit/ds/symlink/drv2605l.pdf) · [Adafruit mini motor disc](https://www.adafruit.com/product/1201)
+Repeat this table on P1 and P2. Use the default BNO055 address 0x28 and mount the sensors in the same orientation. Each handheld has its own I2C bus.
 
-## Pin-selection references
+| Handheld Proton | Its BNO055 breakout |
+|---|---|
+| 3V3 | VIN |
+| GND | GND |
+| GP4 | SDA |
+| GP5 | SCL |
 
-Purdue identifies GP21 and GP26 as debounced inputs and GP22–25 as LED pins. The project leaves all six free. Peripheral assignments were checked against the RP2350 SDK register definitions, including the high-numbered pins available on the Proton's B variant. [Proton features](https://ece362-purdue.github.io/proton-labs/) · [Proton header diagram](https://ece362-purdue.github.io/proton-labs/assets/Proton%20Pinout%20Diagram.pdf) · [RP2350 datasheet](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf) · [SDK GPIO function table](https://github.com/raspberrypi/pico-sdk/blob/2.2.0/src/rp2350/hardware_regs/include/hardware/regs/io_bank0.h)
+**Pass with a logic analyzer.** Connect analyzer ground to handheld GND and probe GP8 (TX). Decode as UART, 115200 baud, 8 data bits, no parity, one stop bit. Expect a six-byte tilt packet about every 10 ms. Its format is `A5 01 low high seq crc`. At level, the signed little-endian angle should be near zero. At about +30° expect roughly `B8 0B`, and at −30° roughly `48 F4`. If silent, check VIN, GND, SDA/SCL and the sensor address. A controller started with the sensor disconnected should send no tilt packets. Power off before restoring it.
+
+**Without an analyzer**, use the independent paddle checks in steps 5 and 6 to confirm each sensor and its outgoing link together.
+
+## 5. Connect P1 and verify one paddle
+
+Start with P2 disconnected. Each player cable carries three wires. The TX and RX names below are from the board named in that column.
+
+| P1 handheld | Console | Purpose |
+|---|---|---|
+| GP8 TX | GP29 RX | Tilt to console |
+| GP9 RX | GP28 TX | Hit commands to P1 |
+| GND | GND | Signal reference |
+
+**Pass.** In the menu, level P1 and check that the red left paddle centers. Roll through roughly −30° and +30° and hold briefly at each end. Red should move to the top and bottom. Cyan and the white ball should remain centered. If red stays still, trace P1 GP8 to console GP29 and verify ground. Test the return wire in step 8.
+
+## 6. Connect P2 and play a match
+
+| P2 handheld | Console | Purpose |
+|---|---|---|
+| GP8 TX | GP37 RX | Tilt to console |
+| GP9 RX | GP36 TX | Hit commands to P2 |
+| GND | GND | Signal reference |
+
+**Pass.** Move P2 alone and confirm only the cyan right paddle moves. Move P1 alone and confirm only red moves. Hold both controllers past 40° in either direction for about one second, then release. Play from 0–0. Return the ball on each side and let each player score. A miss on the left awards cyan a point. A miss on the right awards red a point. First to seven wins. After two seconds, repeat the hold to return to the menu, release, then repeat to start at 0–0. If the colors follow the wrong hands, check the labels on the two console ports.
+
+## 7. Interrupt each tilt link
+
+During a rally, leave all boards powered and lift only P1’s tilt-signal wire at console GP29. Keep ground connected. Restore it, then repeat at GP37 for P2.
+
+**Pass.** After about 250 ms the matrix shows pause bars. Moving the other handheld leaves the paddles, ball and score frozen. After reconnection, both tilt streams must be healthy for one second, followed by about half a second before the ball moves from its saved position. Interrupt both links and restore only one. The game should stay paused until both recover. If a single break fails to pause play, confirm you interrupted the handheld TX line.
+
+## 8. Add both haptic drivers and motors
+
+With power off, add one driver and motor to each handheld. Keep the BNO055 connected. The DRV2605L shares SDA and SCL with that sensor and uses address 0x5A.
+
+| Handheld connection | Its DRV2605L breakout |
+|---|---|
+| 3V3 and GND | VIN and GND respectively |
+| GP4 and GP5 | SDA and SCL respectively |
+| Motor positive and negative leads | Motor + and motor − respectively |
+
+**Pass.** Each handheld should click once on startup. Start a rally. A red paddle return should click P1 once, and a cyan return should click P2 once. Neither should click on a wall bounce. Scoring and match end have separate effects. If there is no startup click, trace the local driver and motor. If startup works and a paddle return is silent, trace console GP28 → P1 GP9 or console GP36 → P2 GP9.
+
+## 9. Connect the TFT display header
+
+Use the MSP2202’s nine-pin **display** header. Connect the two capacitors in parallel across VCC and GND close to the module. If the 10 µF capacitor is polarized, connect its positive lead to 3V3. [Purdue wiring diagram](https://raw.githubusercontent.com/ece362-purdue/proton-labs/main/project-lcd/images/wiring.png)
+
+| Display pin and label | Console connection |
+|---|---|
+| 1 VCC | 3V3 |
+| 2 GND | GND |
+| 3 CS | GP17 |
+| 4 nRESET | GP16 |
+| 5 DC | GP20 |
+| 6 SDI / MOSI | GP19 |
+| 7 SCK | GP18 |
+| 8 LED | 3V3 |
+| 9 SDO / MISO | Leave open |
+
+**Pass.** Boot with handheld links disconnected. The landscape menu should read PLAYER TWO, with red P1 and cyan P2 shown disconnected. Connect both and watch each become READY. Start a match, compare both displays’ scores, and check HITS increases on a return. RALLY resets on the next serve. Interrupt a tilt link and confirm the TFT names the missing player. Play to seven and check the winner, score and best rally. If the backlight glows but no text appears, trace reset, DC, CS, MOSI and SCK on this header.
+
+## 10. Connect the card header and verify retention
+
+Use the separate five-pin **SD** header on the same module. Power comes through the TFT header. Connect a 10 kΩ resistor from SD_MISO to 3V3. With power off, insert a dedicated microSD card you can overwrite. The firmware writes a raw 512-byte record at sector 1000.
+
+| SD pin and label | Console connection |
+|---|---|
+| 1 SD_CS | GP41 |
+| 2 SD_MOSI | GP43 |
+| 3 SD_MISO | GP40 and the 10 kΩ pull-up |
+| 4 SD_CLK | GP42 |
+| 5 FLASH_CS | Leave open |
+
+**Pass.** Note games, wins and best rally on the menu. Complete a match with a paddle return, then reboot with the same card inserted. Games and the winner’s wins should each increase by one. Best rally should retain the larger of the previous record and this match’s best. If the TFT works but totals disappear, check the dedicated card, the SD header, chip select and MISO pull-up.
+
+**Card-absent check.** Power down, remove the card, reboot and complete a match. The results screen should show **STATS IN RAM ONLY**. Power down, reinsert the original card and reboot. Its previous saved totals should return.
+
+## 11. Record the final three-board checkoff
+
+Run one match with everything attached. Record initials and date only after observing each result. The SD reboot check covers the additional proposal feature.
+
+| Check | Pass condition | Initials / date |
+|---|---|---|
+| SPI TFT | Both READY before play. Live score agrees with the matrix. Winner and stats appear at seven. | |
+| PIO matrix | Two paddles move independently, the ball crosses the court and a miss changes the score. | |
+| I2C tilt and haptics | Each tilt moves its own paddle. Each paddle return clicks only its own handheld. | |
+| UART pause | Interrupt P1 and P2 separately. Each interruption freezes play and each reconnection restores it. | |
+| SD persistence | Reboot with the card. Games, wins and best rally match the expected totals. | |

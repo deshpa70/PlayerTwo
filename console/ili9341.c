@@ -1,15 +1,11 @@
-//minimal ST7735R driver (Adafruit 1.8" TFT, product 358/802/512 family) over SPI
-#include "st7735.h"
+//MSP2202 kit display, landscape RGB565 over SPI0
+#include "ili9341.h"
 #include "pins.h"
 #include "pico/stdlib.h"
 #include "hardware/spi.h"
-#include <string.h>
 #include <stdbool.h>
 
 #define TFT_BAUD 12000000
-#define TFT_MADCTL 0x68//landscape; try 0xA8/0x60/0xC8 if flipped; clear bit 3 (0x08) if red/blue swap
-#define TFT_COL_OFF 0//1.8" "green tab" boards need (2,1); "red/black tab" need (0,0)
-#define TFT_ROW_OFF 0
 
 static inline void cs_lo(void)
 {
@@ -45,17 +41,10 @@ static void cmd_data(uint8_t c, const uint8_t *d, size_t n)
 
 static void set_window(int x0, int y0, int x1, int y1)
 {
-    uint8_t a[4];
-
-    a[0] = 0;
-    a[1] = x0 + TFT_COL_OFF;
-    a[2] = 0;
-    a[3] = x1 + TFT_COL_OFF;
-    cmd_data(0x2A, a, 4);
-
-    a[1] = y0 + TFT_ROW_OFF;
-    a[3] = y1 + TFT_ROW_OFF;
-    cmd_data(0x2B, a, 4);
+    uint8_t cols[] = {x0 >> 8, x0 & 0xff, x1 >> 8, x1 & 0xff};
+    uint8_t rows[] = {y0 >> 8, y0 & 0xff, y1 >> 8, y1 & 0xff};
+    cmd_data(0x2A, cols, sizeof cols);
+    cmd_data(0x2B, rows, sizeof rows);
 }
 
 static void stream_color(uint16_t color, uint32_t count)
@@ -94,7 +83,7 @@ void tft_init(void)
     gpio_set_function(PIN_TFT_MOSI, GPIO_FUNC_SPI);
 
     gpio_init(PIN_TFT_DC);
-    gpio_put(PIN_TFT_DC, 1);
+    gpio_put(PIN_TFT_DC, 0);
     gpio_set_dir(PIN_TFT_DC, GPIO_OUT);
 
     gpio_init(PIN_TFT_RST);
@@ -106,23 +95,28 @@ void tft_init(void)
     gpio_put(PIN_TFT_RST, 1);
     sleep_ms(120);
 
-    cmd(0x01);
-    sleep_ms(150);//SWRESET
-
-    cmd(0x11);
-    sleep_ms(150);//SLPOUT
-
-    uint8_t v = 0x05;
-    cmd_data(0x3A, &v, 1);//COLMOD:16 bit
-
-    v = TFT_MADCTL;
-    cmd_data(0x36, &v, 1);//MADCTL
-
-    cmd(0x13);
-    sleep_ms(10);//NORON
-
-    cmd(0x29);
-    sleep_ms(10);//DISPON
+    //Purdue LCD_Init power, timing and gamma settings; MADCTL selects landscape.
+    cmd_data(0xCF, (const uint8_t[]){0x00, 0xD9, 0x30}, 3);
+    cmd_data(0xED, (const uint8_t[]){0x64, 0x03, 0x12, 0x81}, 4);
+    cmd_data(0xE8, (const uint8_t[]){0x85, 0x10, 0x7A}, 3);
+    cmd_data(0xCB, (const uint8_t[]){0x39, 0x2C, 0x00, 0x34, 0x02}, 5);
+    cmd_data(0xF7, (const uint8_t[]){0x20}, 1);
+    cmd_data(0xEA, (const uint8_t[]){0x00, 0x00}, 2);
+    cmd_data(0xC0, (const uint8_t[]){0x21}, 1);
+    cmd_data(0xC1, (const uint8_t[]){0x12}, 1);
+    cmd_data(0xC5, (const uint8_t[]){0x39, 0x37}, 2);
+    cmd_data(0xC7, (const uint8_t[]){0xAB}, 1);
+    cmd_data(0x36, (const uint8_t[]){0x68}, 1);
+    cmd_data(0x3A, (const uint8_t[]){0x55}, 1);
+    cmd_data(0xB1, (const uint8_t[]){0x00, 0x1B}, 2);
+    cmd_data(0xB6, (const uint8_t[]){0x0A, 0xA2}, 2);
+    cmd_data(0xF2, (const uint8_t[]){0x00}, 1);
+    cmd_data(0x26, (const uint8_t[]){0x01}, 1);
+    cmd_data(0xE0, (const uint8_t[]){0x0F, 0x23, 0x1F, 0x0B, 0x0E, 0x08, 0x4B, 0xA8, 0x3B, 0x0A, 0x14, 0x06, 0x10, 0x09, 0x00}, 15);
+    cmd_data(0xE1, (const uint8_t[]){0x00, 0x1C, 0x20, 0x04, 0x10, 0x08, 0x34, 0x47, 0x44, 0x05, 0x0B, 0x09, 0x2F, 0x36, 0x0F}, 15);
+    cmd(0x11);//exit sleep
+    sleep_ms(120);
+    cmd(0x29);//display on
 
     tft_fill(TFT_BLACK);
 }

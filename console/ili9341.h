@@ -10,8 +10,8 @@
 #define TFT_GREEN  RGB565(60, 255, 90)
 #define TFT_GREY   RGB565(140, 140, 140)
 
-#define TFT_W 160
-#define TFT_H 128
+#define TFT_W 320
+#define TFT_H 240
 
 void tft_init(void);
 void tft_fill(uint16_t color);

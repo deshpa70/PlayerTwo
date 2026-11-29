@@ -11,7 +11,7 @@ target_sources(hub75 INTERFACE ${CMAKE_CURRENT_LIST_DIR}/hub75.c)
 target_link_libraries(hub75 INTERFACE pico_stdlib pico_multicore hardware_pio)
 pico_generate_pio_header(hub75 ${CMAKE_CURRENT_LIST_DIR}/hub75.pio)
 
-add_executable(player_two_console main.c st7735.c sd_stats.c)
+add_executable(player_two_console main.c ili9341.c sd_stats.c)
 target_include_directories(player_two_console PRIVATE ../common)
 target_link_libraries(player_two_console
     hub75 hardware_spi hardware_uart)

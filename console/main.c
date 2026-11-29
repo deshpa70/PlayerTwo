@@ -12,7 +12,7 @@
 #include "pins.h"
 #include "protocol.h"
 #include "hub75.h"
-#include "st7735.h"
+#include "ili9341.h"
 #include "sd_stats.h"
 
 //tunables
@@ -46,6 +46,7 @@ typedef struct {
 
 static ctrl_t ctrl[2];
 static stats_t stats;
+static bool stats_saved;
 
 static state_t state = ST_MENU;
 static int score[2];
@@ -152,7 +153,7 @@ static void end_game(int w, uint64_t now) {
     }
 
     stats.total_hits += hits_game;
-    stats_save(&stats);
+    stats_saved = stats_save(&stats);
 
     haptic(w, FX_WIN);
     haptic(1 - w, FX_LOSE);
@@ -394,7 +395,7 @@ static void render_matrix(uint64_t now) {
 
 #define UI_SLOTS 8
 
-static char ui_cache[UI_SLOTS][28];
+static char ui_cache[UI_SLOTS][40];
 static state_t ui_state = (state_t)-1;
 
 //TFT UI (only redraws text that changed)
@@ -408,7 +409,8 @@ static void ui_line(int slot, int x, int y, int scale, uint16_t fg,
     vsnprintf(raw, sizeof raw, fmt, ap);
     va_end(ap);
 
-    snprintf(out, sizeof out, "%-*s", pad, raw);
+    int previous = strlen(ui_cache[slot]);
+    snprintf(out, sizeof out, "%-*s", previous > pad ? previous : pad, raw);
 
     if (strcmp(out, ui_cache[slot]) == 0) {
         return;
@@ -418,59 +420,67 @@ static void ui_line(int slot, int x, int y, int scale, uint16_t fg,
     ui_cache[slot][sizeof ui_cache[slot] - 1] = '\0';
 
     tft_text(x, y, out, scale, fg, TFT_BLACK);
+    poll_controllers();
 }
 
 static void ui_update(uint64_t now) {
-    if (state != ui_state) {
-        ui_state = state;
-        memset(ui_cache, 0, sizeof ui_cache);
-        tft_fill(TFT_BLACK);
-    }
-
     bool c0 = connected(0, now);
     bool c1 = connected(1, now);
 
+    if (state != ui_state) {
+        //Init clears the menu background. Drain UART between strips on later screens.
+        if (ui_state != (state_t)-1) {
+            for (int y = 0; y < TFT_H; y += 16) {
+                tft_fill_rect(0, y, TFT_W, 16, TFT_BLACK);
+                poll_controllers();
+            }
+        }
+        ui_state = state;
+        memset(ui_cache, 0, sizeof ui_cache);
+    }
+
     switch (state) {
         case ST_MENU:
-            ui_line(0, 20, 4, 2, TFT_WHITE, 10, "PLAYER TWO");
-            ui_line(1, 8, 28, 1, TFT_YELLOW, 23, "BOTH TILT HARD TO START");
-            ui_line(2, 8, 44, 1, TFT_RED, 22, "P1 %s", c0 ? "READY" : "NOT CONNECTED");
-            ui_line(3, 8, 56, 1, TFT_CYAN, 22, "P2 %s", c1 ? "READY" : "NOT CONNECTED");
-            ui_line(4, 8, 76, 1, TFT_GREY, 22, "GAMES PLAYED  %lu",
+            ui_line(0, 40, 10, 4, TFT_WHITE, 10, "PLAYER TWO");
+            ui_line(1, 16, 56, 2, TFT_YELLOW, 23, "BOTH TILT HARD TO START");
+            ui_line(2, 16, 88, 2, TFT_RED, 22, "P1 %s", c0 ? "READY" : "NOT CONNECTED");
+            ui_line(3, 16, 112, 2, TFT_CYAN, 22, "P2 %s", c1 ? "READY" : "NOT CONNECTED");
+            ui_line(4, 16, 152, 2, TFT_GREY, 22, "GAMES PLAYED  %lu",
                     (unsigned long)stats.games);
-            ui_line(5, 8, 88, 1, TFT_GREY, 22, "P1 WINS %lu P2 WINS %lu",
+            ui_line(5, 16, 182, 1, TFT_GREY, 22, "P1 WINS %lu P2 WINS %lu",
                     (unsigned long)stats.p1_wins, (unsigned long)stats.p2_wins);
-            ui_line(6, 8, 100, 1, TFT_GREY, 22, "BEST RALLY    %lu",
+            ui_line(6, 16, 204, 2, TFT_GREY, 22, "BEST RALLY    %lu",
                     (unsigned long)stats.best_rally);
             break;
 
         case ST_PLAYING:
-            ui_line(0, 44, 12, 4, TFT_WHITE, 3, "%d-%d", score[0], score[1]);
-            ui_line(1, 20, 60, 2, TFT_YELLOW, 10, "RALLY %lu",
+            ui_line(0, 124, 24, 4, TFT_WHITE, 3, "%d-%d", score[0], score[1]);
+            ui_line(1, 40, 100, 2, TFT_YELLOW, 10, "RALLY %lu",
                     (unsigned long)rally);
-            ui_line(2, 20, 80, 2, TFT_GREY, 10, "HITS %lu",
+            ui_line(2, 40, 140, 2, TFT_GREY, 10, "HITS %lu",
                     (unsigned long)hits_game);
-            ui_line(3, 20, 100, 2, TFT_GREY, 10, "BEST %lu",
+            ui_line(3, 40, 180, 2, TFT_GREY, 10, "BEST %lu",
                     (unsigned long)best_rally_game);
             break;
 
         case ST_PAUSED:
-            ui_line(0, 26, 16, 3, TFT_YELLOW, 6, "PAUSED");
-            ui_line(1, 8, 60, 2, TFT_RED, 12, "%s",
+            ui_line(0, 88, 24, 4, TFT_YELLOW, 6, "PAUSED");
+            ui_line(1, 16, 100, 2, TFT_RED, 12, "%s",
                     c0 ? "P1 OK" : "P1 UNPLUGGED");
-            ui_line(2, 8, 84, 2, TFT_CYAN, 12, "%s",
+            ui_line(2, 16, 148, 2, TFT_CYAN, 12, "%s",
                     c1 ? "P2 OK" : "P2 UNPLUGGED");
-            ui_line(3, 8, 110, 1, TFT_GREY, 22, "%s",
+            ui_line(3, 16, 200, 2, TFT_GREY, 22, "%s",
                     (c0 && c1) ? "RESUMING..." : "RECONNECT CONTROLLER");
             break;
 
         case ST_GAMEOVER:
-            ui_line(0, 14, 10, 3, winner == 0 ? TFT_RED : TFT_CYAN,
+            ui_line(0, 76, 24, 4, winner == 0 ? TFT_RED : TFT_CYAN,
                     8, "P%d WINS", winner + 1);
-            ui_line(1, 44, 44, 3, TFT_WHITE, 3, "%d-%d", score[0], score[1]);
-            ui_line(2, 8, 80, 1, TFT_GREY, 22, "HITS %lu  BEST RALLY %lu",
+            ui_line(1, 124, 86, 4, TFT_WHITE, 3, "%d-%d", score[0], score[1]);
+            ui_line(2, 16, 156, 1, TFT_GREY, 22, "HITS %lu  BEST RALLY %lu",
                     (unsigned long)hits_game, (unsigned long)best_rally_game);
-            ui_line(3, 8, 100, 1, TFT_YELLOW, 22, "BOTH TILT TO CONTINUE");
+            if (!stats_saved) ui_line(4, 16, 180, 1, TFT_GREY, 17, "STATS IN RAM ONLY");
+            ui_line(3, 16, 204, 2, TFT_YELLOW, 22, "BOTH TILT TO CONTINUE");
             break;
     }
 }

@@ -28,6 +28,7 @@ static uint8_t send_cmd(uint8_t cmd, uint32_t arg) {
 }
 
 bool sd_init(void) {
+    ready = false;
     gpio_init(PIN_SD_CS); cs_hi(); gpio_set_dir(PIN_SD_CS, GPIO_OUT);
     spi_init(SD_SPI, 400000);
     gpio_set_function(PIN_SD_SCK, GPIO_FUNC_SPI);
@@ -42,12 +43,14 @@ bool sd_init(void) {
     uint8_t echo[4] = {0};
     if (r == 1) for (int i = 0; i < 4; i++) echo[i] = xfer(0xFF);
     end_cmd();
-    if (r != 1 || echo[3] != 0xAA) return false;//only SD v2+ cards supported
+    if (r != 1 || (echo[2] & 0x0F) != 1 || echo[3] != 0xAA) return false;//only SD v2+ cards supported
 
     bool ok = false;
     for (int i = 0; i < 1000 && !ok; i++) {
-        cs_lo(); send_cmd(55, 0); end_cmd();
+        cs_lo(); r = send_cmd(55, 0); end_cmd();
+        if (r > 1) return false;
         cs_lo(); r = send_cmd(41, 0x40000000); end_cmd();
+        if (r > 1) return false;
         if (r == 0) ok = true; else sleep_ms(1);
     }
     if (!ok) return false;
@@ -56,8 +59,12 @@ bool sd_init(void) {
     uint8_t ocr[4];
     for (int i = 0; i < 4; i++) ocr[i] = xfer(0xFF);
     end_cmd();
-    sdhc = (r == 0) && (ocr[0] & 0x40);
-    if (!sdhc) { cs_lo(); send_cmd(16, 512); end_cmd(); }
+    if (r != 0 || !(ocr[0] & 0x80)) return false;
+    sdhc = (ocr[0] & 0x40) != 0;
+    if (!sdhc) {
+        cs_lo(); r = send_cmd(16, 512); end_cmd();
+        if (r != 0) return false;
+    }
 
     ready = true;
     return true;
@@ -68,7 +75,8 @@ static bool read_block(uint32_t lba, uint8_t *buf) {
     cs_lo();
     if (send_cmd(17, sdhc ? lba : lba * 512) != 0) { end_cmd(); return false; }
     uint8_t t = 0xFF;
-    for (int i = 0; i < 20000 && t == 0xFF; i++) t = xfer(0xFF);
+    uint64_t start = time_us_64();
+    while (t == 0xFF && time_us_64() - start < 100000) t = xfer(0xFF);
     if (t != 0xFE) { end_cmd(); return false; }
     spi_read_blocking(SD_SPI, 0xFF, buf, 512);
     xfer(0xFF); xfer(0xFF);
@@ -85,7 +93,15 @@ static bool write_block(uint32_t lba, const uint8_t *buf) {
     spi_write_blocking(SD_SPI, buf, 512);
     xfer(0xFF); xfer(0xFF);
     bool ok = (xfer(0xFF) & 0x1F) == 0x05;
-    for (int i = 0; i < 500000 && ok; i++) if (xfer(0xFF) == 0xFF) break;//wait while busy
+    uint64_t start = time_us_64();
+    while (ok && xfer(0xFF) != 0xFF) {
+        if (time_us_64() - start >= 500000) ok = false;
+    }
+    end_cmd();
+    if (!ok) return false;
+
+    cs_lo();
+    ok = send_cmd(13, 0) == 0 && xfer(0xFF) == 0;//R2 programming status
     end_cmd();
     return ok;
 }
@@ -101,7 +117,10 @@ bool stats_load(stats_t *s) {
     memset(s, 0, sizeof *s);
     if (!ready) return false;
     static uint8_t blk[512];
-    if (!read_block(STATS_LBA, blk)) return false;
+    if (!read_block(STATS_LBA, blk)) {
+        ready = false;//preserve existing totals if the boot read failed
+        return false;
+    }
     stats_t tmp; memcpy(&tmp, blk, sizeof tmp);
     if (tmp.magic != STATS_MAGIC || tmp.checksum != checksum(&tmp)) return false;
     *s = tmp;
