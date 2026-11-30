@@ -1,5 +1,5 @@
 //microSD over SPI (SPI mode, SDHC/SDXC); persistent stats stored as raw 512-byte
-//block-USE DEDICATED CARD (doesn't create FAT file); swap in FatFs for CSV files.
+//block-USE DEDICATED CARD (doesn't create FAT file); swap in FatFs for CSV files
 #include "sd_stats.h"
 #include "pins.h"
 #include "pico/stdlib.h"
