@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 
-//3-bit colour: bit0 = R, bit1 = G, bit2 = B
+//3-bit color:bit0 = R, bit1 = G, bit2 = B
 enum { C_BLACK = 0, C_RED = 1, C_GREEN = 2, C_YELLOW = 3, C_BLUE = 4, C_MAGENTA = 5, C_CYAN = 6, C_WHITE = 7 };
 
 #define MATRIX_W 64
