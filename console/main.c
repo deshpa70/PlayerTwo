@@ -109,7 +109,7 @@ static void haptic(int i, uint8_t fx) {
     send_frame(i, PP_HAPTIC, fx);
 }
 
-//Game
+//game
 static void serve(int dir, uint64_t now) {
     bx = MATRIX_W / 2 - 1;
     by = MATRIX_H / 2 - 1;
