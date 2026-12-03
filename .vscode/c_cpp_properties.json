@@ -8,7 +8,8 @@
         {
             "name": "PlatformIO",
             "includePath": [
-                "/Users/sudhanva/Desktop/ECE_362/PlayerTwo/src",
+                "/Users/sudhanva/Desktop/ECE_362/PlayerTwo/controller",
+                "/Users/sudhanva/Desktop/ECE_362/PlayerTwo/common",
                 "/Users/sudhanva/.platformio/packages/framework-picosdk/generated",
                 "/Users/sudhanva/Desktop/ECE_362/PlayerTwo/.pio/build/proton/generated",
                 "/Users/sudhanva/.platformio/packages/framework-picosdk/src/boards/include",
@@ -177,7 +178,8 @@
             "browse": {
                 "limitSymbolsToIncludedHeaders": true,
                 "path": [
-                    "/Users/sudhanva/Desktop/ECE_362/PlayerTwo/src",
+                    "/Users/sudhanva/Desktop/ECE_362/PlayerTwo/controller",
+                    "/Users/sudhanva/Desktop/ECE_362/PlayerTwo/common",
                     "/Users/sudhanva/.platformio/packages/framework-picosdk/generated",
                     "/Users/sudhanva/Desktop/ECE_362/PlayerTwo/.pio/build/proton/generated",
                     "/Users/sudhanva/.platformio/packages/framework-picosdk/src/boards/include",
