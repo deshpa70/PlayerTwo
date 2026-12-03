@@ -236,6 +236,7 @@ int main(void) {
 int main(void) {
     setup();
     bool imu_ok = false;
+    sleep_ms(1);//DRV2605L requires at least 250 us after power-up
     bool drv_ok = drv_init();
 
     if (drv_ok) {
