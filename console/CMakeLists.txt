@@ -20,3 +20,7 @@ pico_add_extra_outputs(player_two_console)
 add_executable(matrix_scan EXCLUDE_FROM_ALL matrix_scan.c)
 target_link_libraries(matrix_scan hub75)
 pico_add_extra_outputs(matrix_scan)
+
+add_executable(matrix_gpio_test EXCLUDE_FROM_ALL matrix_gpio_test.c)
+target_link_libraries(matrix_gpio_test pico_stdlib)
+pico_add_extra_outputs(matrix_gpio_test)
