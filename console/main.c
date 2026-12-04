@@ -145,7 +145,6 @@ static void end_game(int w, uint64_t now) {
     }
 
     stats.total_hits += hits_game;
-    haptic(w == 0 ? FX_WIN : FX_LOSE);
 
     set_state(ST_GAMEOVER, now);
 }
@@ -245,7 +244,9 @@ static void step_ball(uint64_t now) {
                 best_rally_game = rally;
             }
 
-            haptic(FX_HIT);
+            if (left) {
+                haptic(FX_HIT);
+            }
         }
     }
 
@@ -261,10 +262,12 @@ static void step_ball(uint64_t now) {
 
     if (scorer >= 0) {
         score[scorer]++;
+        if (scorer == 0) {
+            haptic(FX_SCORE);
+        }
         if (score[scorer] >= WIN_SCORE) {
             end_game(scorer, now);
         } else {
-            haptic(FX_SCORE);
             serve(scorer == 0 ? -1 : 1, now);//loser receives serve
         }
     }

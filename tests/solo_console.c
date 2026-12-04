@@ -148,14 +148,14 @@ static void check_haptic_routing(void) {
     bvx = 1;
     bvy = 0;
     step_ball(clock_us);
-    assert(bvx < 0 && effects[FX_HIT] == 2 && hits_game == 2);
+    assert(bvx < 0 && effects[FX_HIT] == 1 && hits_game == 2);
 
     bx = MATRIX_W / 2;
     by = 0;
     bvy = -1;
     step_ball(clock_us);
-    assert(bvy > 0 && effects[FX_HIT] == 2);
-    puts("PASS: both paddle returns vibrate and wall bounces stay silent");
+    assert(bvy > 0 && effects[FX_HIT] == 1);
+    puts("PASS: player returns vibrate, CPU returns and wall bounces stay silent");
 }
 
 static void check_scoring(void) {
@@ -167,8 +167,8 @@ static void check_scoring(void) {
         step_ball(clock_us);
     }
     assert(state == ST_GAMEOVER && winner == 0 && score[0] == WIN_SCORE);
-    assert(stats.games == 1 && stats.p1_wins == 1 && effects[FX_WIN] == 1);
-    assert(effects[FX_SCORE] == WIN_SCORE - 1);
+    assert(stats.games == 1 && stats.p1_wins == 1);
+    assert(effects[FX_SCORE] == WIN_SCORE && effects[FX_WIN] == 0);
 
     new_game(clock_us);
     for (unsigned i = 0; i < WIN_SCORE; i++) {
@@ -178,9 +178,9 @@ static void check_scoring(void) {
         step_ball(clock_us);
     }
     assert(state == ST_GAMEOVER && winner == 1 && score[1] == WIN_SCORE);
-    assert(stats.games == 2 && stats.cpu_wins == 1 && effects[FX_LOSE] == 1);
-    assert(effects[FX_SCORE] == 2 * (WIN_SCORE - 1));
-    puts("PASS: both sides' points and wins vibrate, and stats stay in RAM");
+    assert(stats.games == 2 && stats.cpu_wins == 1 && effects[FX_LOSE] == 0);
+    assert(effects[FX_SCORE] == WIN_SCORE);
+    puts("PASS: every player point vibrates, every CPU point stays silent");
 }
 
 static void check_return_to_menu(void) {
