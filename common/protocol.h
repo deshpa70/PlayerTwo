@@ -15,8 +15,8 @@ typedef enum {
 } pp_type_t;
 
 //DRV2605L library effect IDs used by game
-#define FX_HIT 12//triple click 100%
-#define FX_SCORE 14//strong buzz 100%
+#define FX_HIT 12//triple click 100% for startup and bench test
+#define FX_SCORE 14//strong buzz 100% for player paddle returns and goals
 #define FX_WIN 10//double click 100%
 #define FX_LOSE 47//buzz 100%
 

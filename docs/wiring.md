@@ -125,7 +125,7 @@ With power off, add the driver and motor to the handheld. Keep the BNO055 connec
 | GP4 and GP5 | SDA and SCL respectively |
 | Motor positive and negative leads | Motor + and motor − respectively |
 
-**Pass.** The handheld should vibrate on startup. During a match, a return by the red player paddle gives a triple click. A point for the player gives a buzz, including the winning point. CPU returns, CPU points and wall bounces are silent. If the startup vibration is missing, trace the local driver and motor. If startup works and in-game effects are silent, trace console GP28 → P1 GP9.
+**Pass.** The handheld should vibrate on startup. During a match, a return by the red player paddle or a point for the player gives a strong buzz, including the winning point. CPU returns, CPU points and wall bounces are silent. If the startup vibration is missing, trace the local driver and motor. If startup works and in-game effects are silent, trace console GP28 → P1 GP9.
 
 ## 9. Connect the TFT display header
 

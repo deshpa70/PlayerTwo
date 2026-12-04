@@ -47,7 +47,7 @@ cmake --build controller/build --target player_two_controller
 ## What to show at checkoff
 
 1. **PIO** — On the matrix, show the player and CPU paddles, the ball, and a point awarded to the opponent after a miss.
-2. **I2C** — Tilt the controller to move the red paddle. Feel a triple click when you return the ball and a buzz when you score.
+2. **I2C** — Tilt the controller to move the red paddle. Feel a buzz when you return the ball and when you score.
 3. **SPI** — Show the TFT menu before play, compare its score to the matrix during the match, and show the winner and statistics at seven points.
 4. **UART** — During a rally, interrupt the handheld’s tilt link. Show the frozen game, reconnect, and resume from the same position.
 

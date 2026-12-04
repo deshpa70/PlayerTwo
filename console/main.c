@@ -95,8 +95,9 @@ static void send_frame(uint8_t type, uint8_t a) {
     uart_write_blocking(CTRL1_UART, pkt, PP_FRAME_LEN);
 }
 
-static void haptic(uint8_t fx) {
-    send_frame(PP_HAPTIC, fx);
+static void game_rumble(void) {
+    //Use the same strong buzz for paddle contacts and scoring.
+    send_frame(PP_HAPTIC, FX_SCORE);
 }
 
 //game
@@ -245,7 +246,7 @@ static void step_ball(uint64_t now) {
             }
 
             if (left) {
-                haptic(FX_HIT);
+                game_rumble();
             }
         }
     }
@@ -263,7 +264,7 @@ static void step_ball(uint64_t now) {
     if (scorer >= 0) {
         score[scorer]++;
         if (scorer == 0) {
-            haptic(FX_SCORE);
+            game_rumble();
         }
         if (score[scorer] >= WIN_SCORE) {
             end_game(scorer, now);
