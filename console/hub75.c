@@ -21,7 +21,8 @@ void hub75_init(void) {
     pio_interrupt_clear(PIO_INST, 0);
 
     uint offset = pio_add_program(PIO_INST, &hub75_data_program);
-    hub75_data_program_init(PIO_INST, SM, offset, HUB75_DATA_BASE, HUB75_CLK, 4.0f);
+    hub75_data_program_init(PIO_INST, SM, offset, HUB75_DATA_BASE,
+                            HUB75_DATA_MASK, HUB75_CLK, 4.0f);
 
     uint32_t mask = (0xFu << HUB75_ADDR_BASE) | (1u << HUB75_LAT) | (1u << HUB75_OE);
     gpio_init_mask(mask);
@@ -58,10 +59,12 @@ void hub75_core1_entry(void) {
         for (int row = 0; row < HALF_H; row++) {
             const uint8_t *top = &f[row * MATRIX_W];
             const uint8_t *bot = &f[(row + HALF_H) * MATRIX_W];
-            for (int x = 0; x < MATRIX_W; x += 4) {
+            for (int x = 0; x < MATRIX_W; x += 2) {
                 uint32_t w = 0;
-                for (int k = 0; k < 4; k++)
-                    w |= (uint32_t)((top[x + k] & 7) | ((bot[x + k] & 7) << 3)) << (8 * k);
+                for (int k = 0; k < 2; k++) {
+                    uint32_t rgb = top[x + k] | ((uint32_t)bot[x + k] << 3);
+                    w |= (hub75_rgb_pins(rgb) >> HUB75_DATA_BASE) << (16 * k);
+                }
                 pio_sm_put_blocking(PIO_INST, SM, w);
             }
             while (!pio_interrupt_get(PIO_INST, 0)) tight_loop_contents();
