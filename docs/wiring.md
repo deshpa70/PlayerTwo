@@ -93,6 +93,8 @@ Repeat this table on P1 and P2. Use the default BNO055 address 0x28 and mount th
 
 ## 5. Connect P1 and verify one paddle
 
+Upload the normal controller with `platformio run -e proton --target upload` while the probe is attached to P1. Attach the probe to the console and upload with `platformio run -e console --target upload`. Remove any GP8-to-GP9 loopback jumper from the handheld before connecting the player cable.
+
 Start with P2 disconnected. Each player cable carries three wires. The TX and RX names below are from the board named in that column.
 
 | P1 handheld | Console | Purpose |

@@ -17,6 +17,16 @@ Two handheld Protons each read a tilt sensor and drive a vibration motor. The co
 
 ## Build and flash
 
+With the debug probe attached to the board being programmed, PlatformIO can upload either game image.
+
+```sh
+platformio run -e proton --target upload
+platformio run -e console --target upload
+```
+
+Use `proton` for each handheld and `console` for the game console.
+
+
 Run these commands from the project root using the lab’s PlatformIO installation and Pico SDK 2.2.
 
 ```sh
