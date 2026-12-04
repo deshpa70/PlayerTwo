@@ -3,11 +3,11 @@
 .side_set 1
 
 .wrap_target
-    set y, 15     side 0      ; 16 words per row pair
+    set y, 31     side 0      ; 32 words per row pair
 word:
-    set x, 3      side 0      ; four pixels per word
+    set x, 1      side 0      ; two pixels per word
 pixel:
-    out pins, 6   side 0      ; present data, CLK low
+    out pins, 14  side 0      ; span GP2 through GP15, with G1 at GP15
     out null, 2   side 1      ; CLK high (data held), discard pad bits
     jmp x-- pixel side 0
     jmp y-- word  side 0
@@ -16,17 +16,20 @@ pixel:
 
 % c-sdk {
 static inline void hub75_data_program_init(PIO pio, uint sm, uint offset,
-                                           uint data_base, uint clk_pin, float div) {
+                                           uint data_base, uint32_t data_mask,
+                                           uint clk_pin, float div) {
     pio_sm_config c = hub75_data_program_get_default_config(offset);
-    sm_config_set_out_pins(&c, data_base, 6);
+    sm_config_set_out_pins(&c, data_base, 14);
     sm_config_set_sideset_pins(&c, clk_pin);
-    sm_config_set_out_shift(&c, true, true, 32);         // four padded pixel pairs per FIFO word
+    sm_config_set_out_shift(&c, true, true, 32);
     sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
     sm_config_set_clkdiv(&c, div);
-    for (uint i = 0; i < 6; i++) pio_gpio_init(pio, data_base + i);
-    pio_gpio_init(pio, clk_pin);
-    pio_sm_set_consecutive_pindirs(pio, sm, data_base, 6, true);
-    pio_sm_set_consecutive_pindirs(pio, sm, clk_pin, 1, true);
+    // Row/control pins inside the OUT span stay on SIO.
+    uint32_t pio_mask = data_mask | (1u << clk_pin);
+    for (uint i = data_base; i < data_base + 14; ++i) {
+        if (pio_mask & (1u << i)) pio_gpio_init(pio, i);
+    }
+    pio_sm_set_pindirs_with_mask(pio, sm, pio_mask, pio_mask);
     pio_sm_init(pio, sm, offset, &c);
     pio_sm_set_enabled(pio, sm, true);
 }

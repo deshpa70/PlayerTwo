@@ -57,7 +57,7 @@ Use the panel’s **INPUT** connector. Identify signal labels on the panel or it
 | Console GPIO | Buffer input pin → output pin | HUB75 INPUT signal |
 |---|---|---|
 | GP2 | U1 2 → 18 | R1 |
-| GP3 | U1 3 → 17 | G1 |
+| GP15 | U1 3 → 17 | G1 |
 | GP4 | U1 4 → 16 | B1 |
 | GP5 | U1 5 → 15 | R2 |
 | GP6 | U1 6 → 14 | G2 |
