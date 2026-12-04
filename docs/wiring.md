@@ -125,7 +125,7 @@ With power off, add the driver and motor to the handheld. Keep the BNO055 connec
 | GP4 and GP5 | SDA and SCL respectively |
 | Motor positive and negative leads | Motor + and motor − respectively |
 
-**Pass.** The handheld should click once on startup. Start a rally. A red paddle return should click once. Check that CPU returns and wall bounces are silent. Scoring and match end have separate effects. If there is no startup click, trace the local driver and motor. If startup works and a player paddle return is silent, trace console GP28 → P1 GP9.
+**Pass.** The handheld should vibrate on startup. Start a rally. A return by either paddle gives a triple click. A point for either side gives a buzz, and the winning point plays the win or loss effect. Wall bounces are silent. If the startup vibration is missing, trace the local driver and motor. If startup works and in-game effects are silent, trace console GP28 → P1 GP9.
 
 ## 9. Connect the TFT display header
 
@@ -157,6 +157,6 @@ Run one match against the CPU. Record initials and date after observing each res
 |---|---|---|
 | SPI TFT | The player is READY and the opponent is CPU. Live score agrees with the matrix. Winner and stats appear at seven. | |
 | PIO matrix | The human and CPU paddles move independently, the ball crosses the court and a miss changes the score. | |
-| I2C tilt and haptics | Tilt moves the red paddle. A player return clicks the handheld. | |
+| I2C tilt and haptics | Tilt moves the red paddle. Returns and points on either side vibrate the handheld. | |
 | UART pause | Interrupt the handheld tilt stream. Play freezes until the connection recovers. | |
 | Session stats | The menu totals update after a match and reset on reboot. | |

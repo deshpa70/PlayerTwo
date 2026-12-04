@@ -245,9 +245,7 @@ static void step_ball(uint64_t now) {
                 best_rally_game = rally;
             }
 
-            if (left) {
-                haptic(FX_HIT);
-            }
+            haptic(FX_HIT);
         }
     }
 
@@ -263,13 +261,10 @@ static void step_ball(uint64_t now) {
 
     if (scorer >= 0) {
         score[scorer]++;
-        if (scorer == 0) {
-            haptic(FX_SCORE);
-        }
-
         if (score[scorer] >= WIN_SCORE) {
             end_game(scorer, now);
         } else {
+            haptic(FX_SCORE);
             serve(scorer == 0 ? -1 : 1, now);//loser receives serve
         }
     }
@@ -340,6 +335,10 @@ static void draw_digit(int x, int y, int d, uint8_t c) {
     }
 }
 
+static bool ball_visible(uint64_t now) {
+    return state != ST_PLAYING || now >= serve_until_us || ((now / 150000) & 1);
+}
+
 static void render_matrix(uint64_t now) {
     hub75_clear();
 
@@ -357,15 +356,12 @@ static void render_matrix(uint64_t now) {
     }
 
     if (state == ST_PLAYING || state == ST_PAUSED || state == ST_MENU) {
-        bool blink = (state == ST_PLAYING && now < serve_until_us) ?
-                     ((now / 150000) & 1) : true;
-
         if (state == ST_MENU) {
             bx = MATRIX_W / 2 - 1;
             by = MATRIX_H / 2 - 1;
         }
 
-        if (blink) {
+        if (ball_visible(now)) {
             hub75_rect((int)bx, (int)by, 2, 2, C_WHITE);
         }
     }
@@ -387,9 +383,63 @@ static void render_matrix(uint64_t now) {
 }
 
 #define UI_SLOTS 8
+#define COURT_SCALE 3
+#define COURT_X ((TFT_W - MATRIX_W * COURT_SCALE) / 2)
+#define COURT_Y (TFT_H / 2 + (TFT_H / 2 - MATRIX_H * COURT_SCALE) / 2)
 
 static char ui_cache[UI_SLOTS][40];
 static state_t ui_state = (state_t)-1;
+static uint8_t court_shown[MATRIX_H][MATRIX_W];
+
+static void ui_court_border(void) {
+    const int width = MATRIX_W * COURT_SCALE;
+    const int height = MATRIX_H * COURT_SCALE;
+    tft_fill_rect(COURT_X - 1, COURT_Y - 1, width + 2, 1, TFT_GREY);
+    tft_fill_rect(COURT_X - 1, COURT_Y + height, width + 2, 1, TFT_GREY);
+    tft_fill_rect(COURT_X - 1, COURT_Y, 1, height, TFT_GREY);
+    tft_fill_rect(COURT_X + width, COURT_Y, 1, height, TFT_GREY);
+}
+
+static void ui_court(uint64_t now) {
+    static const uint16_t color[] = {
+        [C_BLACK] = TFT_BLACK, [C_RED] = TFT_RED, [C_CYAN] = TFT_CYAN,
+        [C_YELLOW] = TFT_YELLOW, [C_WHITE] = TFT_WHITE,
+    };
+    const int p1_y = (int)(paddle_y[0] + 0.5f);
+    const int cpu_y = (int)(paddle_y[1] + 0.5f);
+    const int ball_x = (int)bx, ball_y = (int)by;
+    const bool show_ball = ball_visible(now);
+
+    for (int y = 0; y < MATRIX_H; y++) {
+        uint8_t row[MATRIX_W] = {0};
+        if ((y & 1) == 0) row[MATRIX_W / 2] = C_YELLOW;
+        if (y >= p1_y && y < p1_y + PADDLE_H) memset(row, C_RED, PADDLE_W);
+        if (y >= cpu_y && y < cpu_y + PADDLE_H) {
+            memset(row + MATRIX_W - PADDLE_W, C_CYAN, PADDLE_W);
+        }
+        if (show_ball && y >= ball_y && y < ball_y + 2) {
+            for (int x = ball_x; x < ball_x + 2; x++) {
+                if ((unsigned)x < MATRIX_W) row[x] = C_WHITE;
+            }
+        }
+
+        //Only send changed runs over SPI so the court can update during play.
+        for (int x = 0; x < MATRIX_W;) {
+            const uint8_t pixel = row[x];
+            if (pixel == court_shown[y][x]) {
+                x++;
+                continue;
+            }
+            const int first = x;
+            do {
+                court_shown[y][x++] = pixel;
+            } while (x < MATRIX_W && row[x] == pixel && court_shown[y][x] != pixel);
+            tft_fill_rect(COURT_X + first * COURT_SCALE, COURT_Y + y * COURT_SCALE,
+                          (x - first) * COURT_SCALE, COURT_SCALE, color[pixel]);
+            poll_controller();
+        }
+    }
+}
 
 //TFT UI (only redraws text that changed)
 static void ui_line(int slot, int x, int y, int scale, uint16_t fg,
@@ -429,6 +479,8 @@ static void ui_update(uint64_t now) {
         }
         ui_state = state;
         memset(ui_cache, 0, sizeof ui_cache);
+        memset(court_shown, 0, sizeof court_shown);
+        if (state == ST_PLAYING || state == ST_PAUSED) ui_court_border();
     }
 
     switch (state) {
@@ -446,23 +498,19 @@ static void ui_update(uint64_t now) {
             break;
 
         case ST_PLAYING:
-            ui_line(0, 124, 24, 4, TFT_WHITE, 3, "%d-%d", score[0], score[1]);
-            ui_line(1, 40, 100, 2, TFT_YELLOW, 10, "RALLY %lu",
-                    (unsigned long)rally);
-            ui_line(2, 40, 140, 2, TFT_GREY, 10, "HITS %lu",
-                    (unsigned long)hits_game);
-            ui_line(3, 40, 180, 2, TFT_GREY, 10, "BEST %lu",
-                    (unsigned long)best_rally_game);
-            ui_line(4, 106, 64, 2, TFT_GREY, 9, "P1 VS CPU");
-            break;
-
         case ST_PAUSED:
-            ui_line(0, 88, 24, 4, TFT_YELLOW, 6, "PAUSED");
-            ui_line(1, 16, 100, 2, TFT_RED, 12, "%s",
-                    p1_connected ? "P1 OK" : "P1 UNPLUGGED");
-            ui_line(2, 16, 148, 2, TFT_CYAN, 12, "CPU OPPONENT");
-            ui_line(3, 16, 200, 2, TFT_GREY, 22, "%s",
-                    p1_connected ? "RESUMING..." : "RECONNECT CONTROLLER");
+            ui_line(0, 124, 18, 4, TFT_WHITE, 3, "%d-%d", score[0], score[1]);
+            ui_line(1, 58, 28, 2, TFT_RED, 2, "P1");
+            ui_line(2, 226, 28, 2, TFT_CYAN, 3, "CPU");
+            ui_line(3, 16, 71, 2, TFT_YELLOW, 10, "RALLY %lu", (unsigned long)rally);
+            ui_line(4, 214, 74, 1, TFT_WHITE, 10, "HITS %lu", (unsigned long)hits_game);
+            if (state == ST_PAUSED) {
+                ui_line(5, 16, 98, 2, TFT_YELLOW, 23, "%s", p1_connected ?
+                        "PAUSED - RESUMING" : "PAUSED - RECONNECT P1");
+            } else {
+                ui_line(5, 16, 98, 1, TFT_GREY, 10, "BEST %lu", (unsigned long)best_rally_game);
+            }
+            ui_court(now);
             break;
 
         case ST_GAMEOVER:

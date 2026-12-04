@@ -11,6 +11,9 @@ static uint8_t rx[PP_FRAME_LEN];
 static size_t rx_pos = sizeof rx;
 static unsigned effects[256];
 static bool menu_ready_visible, cpu_visible;
+static bool split_score_visible, pause_visible;
+static uint16_t tft_pixels[TFT_H][TFT_W];
+static unsigned tft_draws;
 
 uint64_t time_us_64(void) { return clock_us; }
 uint32_t time_us_32(void) { return (uint32_t)clock_us; }
@@ -53,12 +56,18 @@ void hub75_rect(int x, int y, int w, int h, uint8_t c) {
 }
 void tft_init(void) {}
 void tft_fill_rect(int x, int y, int w, int h, uint16_t c) {
-    (void)x; (void)y; (void)w; (void)h; (void)c;
+    assert(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= TFT_W && y + h <= TFT_H);
+    tft_draws++;
+    for (int py = y; py < y + h; py++) {
+        for (int px = x; px < x + w; px++) tft_pixels[py][px] = c;
+    }
 }
 void tft_text(int x, int y, const char *text, int scale, uint16_t fg, uint16_t bg) {
-    (void)x; (void)y; (void)scale; (void)fg; (void)bg;
+    (void)x; (void)scale; (void)fg; (void)bg;
     menu_ready_visible |= strstr(text, "READY") != NULL;
     cpu_visible |= strstr(text, "CPU") != NULL;
+    split_score_visible |= y < TFT_H / 2 && strcmp(text, "2-1") == 0;
+    pause_visible |= y < TFT_H / 2 && strstr(text, "PAUSED") != NULL;
 }
 
 static void tick_with_tilt(int16_t tilt, uint64_t elapsed_us) {
@@ -139,8 +148,14 @@ static void check_haptic_routing(void) {
     bvx = 1;
     bvy = 0;
     step_ball(clock_us);
-    assert(bvx < 0 && effects[FX_HIT] == 1 && hits_game == 2);
-    puts("PASS: human return vibrates, CPU return stays silent");
+    assert(bvx < 0 && effects[FX_HIT] == 2 && hits_game == 2);
+
+    bx = MATRIX_W / 2;
+    by = 0;
+    bvy = -1;
+    step_ball(clock_us);
+    assert(bvy > 0 && effects[FX_HIT] == 2);
+    puts("PASS: both paddle returns vibrate and wall bounces stay silent");
 }
 
 static void check_scoring(void) {
@@ -153,6 +168,7 @@ static void check_scoring(void) {
     }
     assert(state == ST_GAMEOVER && winner == 0 && score[0] == WIN_SCORE);
     assert(stats.games == 1 && stats.p1_wins == 1 && effects[FX_WIN] == 1);
+    assert(effects[FX_SCORE] == WIN_SCORE - 1);
 
     new_game(clock_us);
     for (unsigned i = 0; i < WIN_SCORE; i++) {
@@ -163,7 +179,8 @@ static void check_scoring(void) {
     }
     assert(state == ST_GAMEOVER && winner == 1 && score[1] == WIN_SCORE);
     assert(stats.games == 2 && stats.cpu_wins == 1 && effects[FX_LOSE] == 1);
-    puts("PASS: player and CPU victories, RAM stats, and player-only haptics");
+    assert(effects[FX_SCORE] == 2 * (WIN_SCORE - 1));
+    puts("PASS: both sides' points and wins vibrate, and stats stay in RAM");
 }
 
 static void check_return_to_menu(void) {
@@ -183,11 +200,46 @@ static void check_return_to_menu(void) {
     puts("PASS: return to menu and release-before-restart gesture");
 }
 
+static uint16_t court_pixel(int x, int y) {
+    return tft_pixels[COURT_Y + y * COURT_SCALE][COURT_X + x * COURT_SCALE];
+}
+
+static void check_split_tft(void) {
+    new_game(clock_us);
+    serve_until_us = 0;
+    score[0] = 2;
+    score[1] = 1;
+    paddle_y[0] = 4;
+    paddle_y[1] = 8;
+    bx = MATRIX_W / 2;
+    by = 12;
+
+    ui_update(clock_us);
+    assert(split_score_visible);
+    assert(COURT_Y >= TFT_H / 2);
+    assert(court_pixel(0, 4) == TFT_RED && court_pixel(MATRIX_W - 1, 8) == TFT_CYAN);
+    assert(court_pixel(MATRIX_W / 2, 12) == TFT_WHITE);
+
+    bx = 40;
+    ui_update(clock_us);
+    assert(court_pixel(MATRIX_W / 2, 12) == TFT_YELLOW);
+    assert(court_pixel(40, 12) == TFT_WHITE);
+    const unsigned draws = tft_draws;
+    ui_update(clock_us);
+    assert(draws == tft_draws);
+
+    set_state(ST_PAUSED, clock_us);
+    ui_update(clock_us);
+    assert(pause_visible && court_pixel(40, 12) == TFT_WHITE);
+    puts("PASS: TFT score and live court, moving ball cleanup, and paused court");
+}
+
 int main(void) {
     check_solo_start();
     check_cpu_and_reconnect();
     check_haptic_routing();
     check_scoring();
     check_return_to_menu();
+    check_split_tft();
     return 0;
 }

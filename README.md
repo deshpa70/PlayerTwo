@@ -10,9 +10,9 @@ For assembly and signoff, use [Player Two | Wiring and bench checks](docs/wiring
 |---|---|---|
 | Board and pins · steps 1–2 | `common/proton.h`, `console/pins.h`, both CMake projects | Both builds target the RP2350B with 16 MB flash. Console TFT and SD use separate SPI ports. Startup levels and the shared hit-effect name were corrected. |
 | RGB matrix · step 3 | `console/hub75.c`, `hub75.h`, `hub75.pio`, `matrix_scan.c` | PIO clocks 64 columns per row pair. Core 1 switches display buffers between full scans. The diagnostic checks colors, row order and motion. |
-| Handheld · steps 4, 5, 8 | `controller/main.c`, `common/protocol.h` | The handheld sends signed roll angles and vibrates when the player returns the ball. The driver checks I2C writes and retries setup on a later command if needed. |
+| Handheld · steps 4, 5, 8 | `controller/main.c`, `common/protocol.h` | The handheld sends signed roll angles. It vibrates on paddle returns and points from either side. The driver checks I2C writes and retries setup on a later command if needed. |
 | Match and link · steps 5–7 | `console/main.c` | Hold the handheld past 5° for about a second to start a match against the CPU. First to seven wins. An interrupted tilt stream freezes play until the handheld reconnects. |
-| TFT · step 9 | `console/ili9341.c`, `ili9341.h`, UI in `console/main.c` | Replaced the ST7735 setup with Purdue’s setup for the kit’s MSP2202. The 320 × 240 display shows the menu, live score, pause status and results. |
+| TFT · step 9 | `console/ili9341.c`, `ili9341.h`, UI in `console/main.c` | The 320 × 240 MSP2202 display shows the score above the live court during play. It also shows the menu, pause status and results. |
 | Session stats · steps 10–11 | `console/main.c` | Games, wins, best rally and total hits stay in RAM until the console restarts. |
 
 ## Build and flash
@@ -47,7 +47,7 @@ cmake --build controller/build --target player_two_controller
 ## What to show at checkoff
 
 1. **PIO** — On the matrix, show the player and CPU paddles, the ball, and a point awarded to the opponent after a miss.
-2. **I2C** — Tilt the controller to move the red paddle. Return the ball and feel the paddle-hit click.
+2. **I2C** — Tilt the controller to move the red paddle. Feel a triple click on paddle contact and a buzz when a point is scored.
 3. **SPI** — Show the TFT menu before play, compare its score to the matrix during the match, and show the winner and statistics at seven points.
 4. **UART** — During a rally, interrupt the handheld’s tilt link. Show the frozen game, reconnect, and resume from the same position.
 
@@ -56,6 +56,6 @@ cmake --build controller/build --target player_two_controller
 - **Proton and RP2350.** Board rails and header labels, GPIO function selection, PIO shifting and coordination between cores. [Purdue Proton guide](https://ece362-purdue.github.io/proton-labs/) · [Proton header diagram](https://ece362-purdue.github.io/proton-labs/assets/Proton%20Pinout%20Diagram.pdf) · [RP2350 datasheet](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf) · [SDK 2.2 GPIO definitions](https://github.com/raspberrypi/pico-sdk/blob/2.2.0/src/rp2350/hardware_regs/include/hardware/regs/io_bank0.h) · [Pico SDK synchronization](https://www.raspberrypi.com/documentation/pico-sdk/high_level.html#pico_sync)
 - **Matrix and level shifting.** Panel size and power, HUB75 input orientation, buffered signals, and the two-chip wiring option. [Adafruit 2279 panel](https://www.adafruit.com/product/2279) · [HUB75 connections](https://learn.adafruit.com/32x16-32x32-rgb-led-matrix/new-wiring) · [Adafruit buffered interface](https://learn.adafruit.com/adafruit-triple-led-matrix-bonnet-for-raspberry-pi-with-hub75/pinouts) · [TI SN74AHCT245 datasheet, pinout and function table](https://www.ti.com/lit/ds/symlink/sn74ahct245.pdf)
 - **Tilt.** Bosch sections 3.3, 3.6.5.4 and 4.3 cover fusion mode, Euler roll and registers. The breakout guide identifies the pins and address. [Bosch BNO055 datasheet](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bno055-ds000.pdf) · [Adafruit BNO055 pinout](https://learn.adafruit.com/adafruit-bno055-absolute-orientation-sensor/pinouts) · [Pico SDK I2C transfers](https://www.raspberrypi.com/documentation/pico-sdk/hardware.html#hardware_i2c)
-- **Vibration.** ERM open-loop setup, waveform library A, effect 1, motor outputs and motor type. [TI DRV2605L datasheet](https://www.ti.com/lit/ds/symlink/drv2605l.pdf) · [Adafruit driver pinout](https://learn.adafruit.com/adafruit-drv2605-haptic-controller-breakout/pinouts) · [Adafruit 1201 motor](https://www.adafruit.com/product/1201)
+- **Vibration.** ERM open-loop setup, waveform library A, motor outputs and motor type. [TI DRV2605L datasheet](https://www.ti.com/lit/ds/symlink/drv2605l.pdf) · [Adafruit driver pinout](https://learn.adafruit.com/adafruit-drv2605-haptic-controller-breakout/pinouts) · [Adafruit 1201 motor](https://www.adafruit.com/product/1201)
 - **TFT and card socket.** Purdue’s wiring diagram identifies both headers. The LCD example’s LCD_Init and LCD_direction functions supply the ILI9341 setup and landscape settings. [MSP2202 guide](https://github.com/ece362-purdue/proton-labs/blob/main/project-lcd/README.md) · [Wiring diagram](https://raw.githubusercontent.com/ece362-purdue/proton-labs/main/project-lcd/images/wiring.png) · [Purdue example archive](https://raw.githubusercontent.com/ece362-purdue/proton-labs/main/project-lcd/lcd.zip)
 - **microSD protocol.** Part 1, Physical Layer Simplified Specification, chapter 7 covers SPI commands, addressing and response tokens. [SD Association specifications](https://www.sdcard.org/downloads/pls/)
