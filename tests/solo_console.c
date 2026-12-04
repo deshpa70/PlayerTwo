@@ -76,15 +76,19 @@ static void check_solo_start(void) {
     ui_update(clock_us);
     assert(state == ST_MENU && menu_ready_visible && cpu_visible);
 
+    for (unsigned i = 0; i < 12; i++) {
+        tick_with_tilt(400, 100000);
+        assert(state == ST_MENU);
+    }
     for (unsigned i = 0; i < 4; i++) {
-        tick_with_tilt(5000, 100000);
+        tick_with_tilt(600, 100000);
         assert(state == ST_MENU);
     }
     tick_with_tilt(0, 100000);
-    tick_with_tilt(5000, 100000);
+    tick_with_tilt(600, 100000);
     assert(state == ST_MENU);
     for (unsigned i = 0; i < 12 && state == ST_MENU; i++) {
-        tick_with_tilt(5000, 100000);
+        tick_with_tilt(600, 100000);
     }
     assert(state == ST_PLAYING && score[0] == 0 && score[1] == 0);
     puts("PASS: one-controller start, interrupted gesture, and TFT ready/CPU labels");
@@ -164,16 +168,16 @@ static void check_scoring(void) {
 
 static void check_return_to_menu(void) {
     for (unsigned i = 0; i < 32 && state == ST_GAMEOVER; i++) {
-        tick_with_tilt(5000, 100000);
+        tick_with_tilt(-600, 100000);
     }
     assert(state == ST_MENU);
     for (unsigned i = 0; i < 12; i++) {
-        tick_with_tilt(5000, 100000);
+        tick_with_tilt(-600, 100000);
         assert(state == ST_MENU);
     }
     tick_with_tilt(0, 100000);
     for (unsigned i = 0; i < 12 && state == ST_MENU; i++) {
-        tick_with_tilt(5000, 100000);
+        tick_with_tilt(-600, 100000);
     }
     assert(state == ST_PLAYING && score[0] == 0 && score[1] == 0);
     puts("PASS: return to menu and release-before-restart gesture");

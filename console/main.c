@@ -20,7 +20,7 @@
 #define WIN_SCORE 7
 #define TILT_RANGE_CDEG 3000//+/-30 deg sweeps full paddle travel
 #define TILT_INVERT 0//1 = flip direction
-#define START_TILT_CDEG 4000//P1 tilts past 40 deg
+#define START_TILT_CDEG 500//P1 tilts past 5 deg
 #define START_HOLD_US 800000//for this long to start
 #define LINK_TIMEOUT_US 250000//no frames for this long=>controller unplugged
 #define RESUME_DELAY_US 1000000
@@ -434,7 +434,7 @@ static void ui_update(uint64_t now) {
     switch (state) {
         case ST_MENU:
             ui_line(0, 40, 10, 4, TFT_WHITE, 10, "PLAYER TWO");
-            ui_line(1, 16, 56, 2, TFT_YELLOW, 23, "HOLD TILT TO START");
+            ui_line(1, 16, 56, 2, TFT_YELLOW, 23, "HOLD %d DEG TILT", START_TILT_CDEG / 100);
             ui_line(2, 16, 88, 2, TFT_RED, 22, "P1 %s", p1_connected ? "READY" : "NOT CONNECTED");
             ui_line(3, 16, 112, 2, TFT_CYAN, 22, "CPU OPPONENT");
             ui_line(4, 16, 152, 2, TFT_GREY, 22, "GAMES PLAYED  %lu",

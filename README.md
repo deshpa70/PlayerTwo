@@ -11,7 +11,7 @@ For assembly and signoff, use [Player Two | Wiring and bench checks](docs/wiring
 | Board and pins · steps 1–2 | `common/proton.h`, `console/pins.h`, both CMake projects | Both builds target the RP2350B with 16 MB flash. Console TFT and SD use separate SPI ports. Startup levels and the shared hit-effect name were corrected. |
 | RGB matrix · step 3 | `console/hub75.c`, `hub75.h`, `hub75.pio`, `matrix_scan.c` | PIO clocks 64 columns per row pair. Core 1 switches display buffers between full scans. The diagnostic checks colors, row order and motion. |
 | Handheld · steps 4, 5, 8 | `controller/main.c`, `common/protocol.h` | The handheld sends signed roll angles and vibrates when the player returns the ball. The driver checks I2C writes and retries setup on a later command if needed. |
-| Match and link · steps 5–7 | `console/main.c` | Hold the handheld past 40° for about a second to start a match against the CPU. First to seven wins. An interrupted tilt stream freezes play until the handheld reconnects. |
+| Match and link · steps 5–7 | `console/main.c` | Hold the handheld past 5° for about a second to start a match against the CPU. First to seven wins. An interrupted tilt stream freezes play until the handheld reconnects. |
 | TFT · step 9 | `console/ili9341.c`, `ili9341.h`, UI in `console/main.c` | Replaced the ST7735 setup with Purdue’s setup for the kit’s MSP2202. The 320 × 240 display shows the menu, live score, pause status and results. |
 | Session stats · steps 10–11 | `console/main.c` | Games, wins, best rally and total hits stay in RAM until the console restarts. |
 

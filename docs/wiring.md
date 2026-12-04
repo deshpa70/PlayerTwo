@@ -107,7 +107,7 @@ The player cable carries three wires. The TX and RX names below are from the boa
 
 ## 6. Play against the CPU
 
-**Pass.** Hold the handheld past 40° in either direction for about one second, then release. Play starts at 0–0. Tilt to move the red left paddle while the console moves the cyan right paddle. A miss on the left awards the CPU a point. A miss on the right awards the player a point. First to seven wins. After two seconds on the results screen, repeat the hold to return to the menu, release, then repeat to start at 0–0.
+**Pass.** Hold the handheld past 5° in either direction for about one second, then release. Play starts at 0–0. Tilt to move the red left paddle while the console moves the cyan right paddle. A miss on the left awards the CPU a point. A miss on the right awards the player a point. First to seven wins. After two seconds on the results screen, repeat the hold to return to the menu, release, then repeat to start at 0–0.
 
 ## 7. Interrupt the tilt link
 
