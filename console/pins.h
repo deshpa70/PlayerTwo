@@ -4,7 +4,9 @@
 
 //HUB75 64x32 RGB matrix
 #define HUB75_DATA_BASE 2
+#ifndef HUB75_G1
 #define HUB75_G1 15
+#endif
 #define HUB75_DATA_MASK ((0x3du << HUB75_DATA_BASE) | (1u << HUB75_G1))
 #define HUB75_CLK 8
 #define HUB75_ADDR_BASE 9//A B C D on GP9..12

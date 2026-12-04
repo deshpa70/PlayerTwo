@@ -11,7 +11,7 @@ For assembly and signoff, use [Player Two | Wiring and bench checks](docs/wiring
 | Board and pins · steps 1–2 | `common/proton.h`, `console/pins.h`, both CMake projects | Both builds target the RP2350B with 16 MB flash. Console TFT and SD use separate SPI ports. Startup levels and the shared hit-effect name were corrected. |
 | RGB matrix · step 3 | `console/hub75.c`, `hub75.h`, `hub75.pio`, `matrix_scan.c` | PIO clocks 64 columns per row pair. Core 1 switches display buffers between full scans. The diagnostic checks colors, row order and motion. |
 | Handheld · steps 4, 5, 8 | `controller/main.c`, `common/protocol.h` | The handheld sends signed roll angles. It vibrates on player paddle returns and player points. The driver checks I2C writes and retries setup on a later command if needed. |
-| Match and link · steps 5–7 | `console/main.c` | Hold the handheld past 5° for about a second to start a match against the CPU. First to seven wins. An interrupted tilt stream freezes play until the handheld reconnects. |
+| Match and link · steps 5–7 | `console/main.c` | Hold the handheld past 5° for about a second to start a match against the CPU. A 10° tilt reaches either paddle limit. First to seven wins. Play pauses after 120 ms without packets or 3 seconds at the same tilt. Reconnect or move the handheld to resume. |
 | TFT · step 9 | `console/ili9341.c`, `ili9341.h`, UI in `console/main.c` | The 320 × 240 MSP2202 display shows the score above the live court during play. It also shows the menu, pause status and results. |
 | Session stats · steps 10–11 | `console/main.c` | Games, wins, best rally and total hits stay in RAM until the console restarts. |
 
@@ -43,6 +43,8 @@ cmake --build controller/build --target player_two_controller
 | Console for the matrix test | `console/build/matrix_scan.uf2` |
 | Console for gameplay | `console/build/player_two_console.uf2` |
 | Handheld | `controller/build/player_two_controller.uf2` |
+
+For a standalone TFT check, build `platformio run -e spi_bench` and flash its UF2. The TFT cycles through a menu, demo score, and demo stats with the SD slot empty. For a separate matrix wiring check with G1 on GP3 and only A/B/C address wires, build the CMake target `matrix_gpio_test_gp3_abc`. The gameplay image uses the matrix pin map in the wiring guide.
 
 ## What to show at checkoff
 

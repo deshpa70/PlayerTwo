@@ -18,12 +18,14 @@
 #define PADDLE_H 8
 #define PADDLE_W 2
 #define WIN_SCORE 7
-#define TILT_RANGE_CDEG 3000//+/-30 deg sweeps full paddle travel
+#define TILT_RANGE_CDEG 1000//+/-10 deg sweeps full paddle travel
 #define TILT_INVERT 0//1 = flip direction
 #define START_TILT_CDEG 500//P1 tilts past 5 deg
 #define START_HOLD_US 800000//for this long to start
-#define LINK_TIMEOUT_US 250000//no frames for this long=>controller unplugged
-#define RESUME_DELAY_US 1000000
+#define LINK_TIMEOUT_US 120000//pause after this long without tilt packets
+#define RESUME_STABLE_US 300000//require a steady stream before resuming
+#define STATIONARY_US 3000000
+#define MOTION_CDEG 100//ignore roll jitter below one degree
 #define BALL_SPEED_START 0.8f
 #define BALL_SPEED_MAX 2.0f
 #define CPU_PADDLE_SPEED 0.4f//pixels per game tick
@@ -35,6 +37,8 @@ typedef enum {
     ST_PAUSED,
     ST_GAMEOVER
 } state_t;
+
+typedef enum { PAUSE_LINK, PAUSE_STATIONARY } pause_reason_t;
 
 typedef struct {
     pp_parser_t parser;
@@ -49,6 +53,9 @@ static struct {
 } stats;
 
 static state_t state = ST_MENU;
+static pause_reason_t pause_reason;
+static int16_t motion_tilt;
+static uint64_t last_motion_us;
 static int score[2];
 static float paddle_y[2] = {12, 12};
 static float bx, by, bvx, bvy;
@@ -63,6 +70,7 @@ static void uart_setup(void) {
 
     gpio_set_function(CTRL1_TX, UART_FUNCSEL_NUM(CTRL1_UART, CTRL1_TX));
     gpio_set_function(CTRL1_RX, UART_FUNCSEL_NUM(CTRL1_UART, CTRL1_RX));
+    gpio_pull_up(CTRL1_RX);//UART stays idle when the handheld wire is removed
 
     uart_set_format(CTRL1_UART, 8, 1, UART_PARITY_NONE);
     uart_set_fifo_enabled(CTRL1_UART, true);
@@ -117,6 +125,15 @@ static void set_state(state_t s, uint64_t now) {
     state_since_us = now;
 }
 
+static void reset_motion(uint64_t now) {
+    motion_tilt = ctrl.tilt_cdeg;
+    last_motion_us = now;
+}
+
+static bool moved(void) {
+    return abs(ctrl.tilt_cdeg - motion_tilt) >= MOTION_CDEG;
+}
+
 static void new_game(uint64_t now) {
     score[0] = 0;
     score[1] = 0;
@@ -127,6 +144,7 @@ static void new_game(uint64_t now) {
     hold_consumed = false;
 
     serve((rand() & 1) ? 1 : -1, now);
+    reset_motion(now);
     set_state(ST_PLAYING, now);
 }
 
@@ -288,7 +306,17 @@ static void game_tick(uint64_t now) {
         case ST_PLAYING:
             //A controller can reconnect between game ticks after a full timeout.
             if (!p1_connected || ctrl.stream_since_us > state_since_us) {
-                set_state(ST_PAUSED, now);//cable pulled->pause
+                pause_reason = PAUSE_LINK;
+                set_state(ST_PAUSED, now);
+                break;
+            }
+
+            if (moved()) {
+                reset_motion(now);
+            } else if (now - last_motion_us >= STATIONARY_US) {
+                pause_reason = PAUSE_STATIONARY;
+                reset_motion(now);
+                set_state(ST_PAUSED, now);
                 break;
             }
 
@@ -297,8 +325,15 @@ static void game_tick(uint64_t now) {
             break;
 
         case ST_PAUSED:
-            if (p1_connected && now - ctrl.stream_since_us >= RESUME_DELAY_US) {
-                serve_until_us = now + 500000;
+            if (!p1_connected || ctrl.stream_since_us > state_since_us) {
+                pause_reason = PAUSE_LINK;
+            }
+            if (p1_connected && (pause_reason == PAUSE_STATIONARY ? moved() :
+                                 now - ctrl.stream_since_us >= RESUME_STABLE_US)) {
+                if (serve_until_us > state_since_us) {
+                    serve_until_us += now - state_since_us;//preserve time remaining on the serve
+                }
+                reset_motion(now);
                 set_state(ST_PLAYING, now);
             }
             break;
@@ -470,21 +505,27 @@ static void ui_line(int slot, int x, int y, int scale, uint16_t fg,
     poll_controller();
 }
 
+static bool ui_has_court(state_t screen) {
+    return screen == ST_PLAYING || screen == ST_PAUSED;
+}
+
 static void ui_update(uint64_t now) {
     bool p1_connected = connected(now);
 
     if (state != ui_state) {
-        //Init clears the menu background. Drain UART between strips on later screens.
-        if (ui_state != (state_t)-1) {
-            for (int y = 0; y < TFT_H; y += 16) {
-                tft_fill_rect(0, y, TFT_W, 16, TFT_BLACK);
-                poll_controller();
+        //Play and pause share a screen. Keep the frozen frame on the LCD.
+        if (!(ui_has_court(state) && ui_has_court(ui_state))) {
+            if (ui_state != (state_t)-1) {
+                for (int y = 0; y < TFT_H; y += 16) {
+                    tft_fill_rect(0, y, TFT_W, 16, TFT_BLACK);
+                    poll_controller();
+                }
             }
+            memset(ui_cache, 0, sizeof ui_cache);
+            memset(court_shown, 0, sizeof court_shown);
+            if (ui_has_court(state)) ui_court_border();
         }
         ui_state = state;
-        memset(ui_cache, 0, sizeof ui_cache);
-        memset(court_shown, 0, sizeof court_shown);
-        if (state == ST_PLAYING || state == ST_PAUSED) ui_court_border();
     }
 
     switch (state) {
@@ -509,10 +550,14 @@ static void ui_update(uint64_t now) {
             ui_line(3, 16, 71, 2, TFT_YELLOW, 10, "RALLY %lu", (unsigned long)rally);
             ui_line(4, 214, 74, 1, TFT_WHITE, 10, "HITS %lu", (unsigned long)hits_game);
             if (state == ST_PAUSED) {
-                ui_line(5, 16, 98, 2, TFT_YELLOW, 23, "%s", p1_connected ?
-                        "PAUSED - RESUMING" : "PAUSED - RECONNECT P1");
+                const char *status = "PAUSED - RECONNECT P1";
+                if (p1_connected) {
+                    status = pause_reason == PAUSE_STATIONARY ?
+                             "PAUSED - TILT TO RESUME" : "PAUSED - RESUMING";
+                }
+                ui_line(5, 16, 98, 2, TFT_YELLOW, 23, "%s", status);
             } else {
-                ui_line(5, 16, 98, 1, TFT_GREY, 10, "BEST %lu", (unsigned long)best_rally_game);
+                ui_line(5, 16, 98, 2, TFT_GREY, 23, "BEST %lu", (unsigned long)best_rally_game);
             }
             ui_court(now);
             break;

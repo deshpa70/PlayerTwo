@@ -11,13 +11,14 @@ static uint8_t rx[PP_FRAME_LEN];
 static size_t rx_pos = sizeof rx;
 static unsigned rumble_count;
 static bool menu_ready_visible, cpu_visible;
-static bool split_score_visible, pause_visible;
+static bool split_score_visible, pause_visible, tilt_to_resume_visible;
 static uint16_t tft_pixels[TFT_H][TFT_W];
 static unsigned tft_draws;
 
 uint64_t time_us_64(void) { return clock_us; }
 uint32_t time_us_32(void) { return (uint32_t)clock_us; }
 void gpio_set_function(unsigned pin, unsigned function) { (void)pin; (void)function; }
+void gpio_pull_up(unsigned pin) { assert(pin == CTRL1_RX); }
 void multicore_launch_core1(void (*entry)(void)) { (void)entry; }
 
 unsigned uart_init(uart_inst_t *uart, unsigned baud) {
@@ -69,6 +70,7 @@ void tft_text(int x, int y, const char *text, int scale, uint16_t fg, uint16_t b
     cpu_visible |= strstr(text, "CPU") != NULL;
     split_score_visible |= y < TFT_H / 2 && strcmp(text, "2-1") == 0;
     pause_visible |= y < TFT_H / 2 && strstr(text, "PAUSED") != NULL;
+    tilt_to_resume_visible |= strstr(text, "TILT TO RESUME") != NULL;
 }
 
 static void tick_with_tilt(int16_t tilt, uint64_t elapsed_us) {
@@ -115,23 +117,29 @@ static void check_cpu_and_reconnect(void) {
     assert(state == ST_PLAYING && paddle_y[0] < player_before);
     assert(paddle_y[1] > 0 && paddle_y[1] < MATRIX_H - PADDLE_H);
 
-    // A whole link timeout can occur between two game ticks.
+    serve_until_us = clock_us + 600000;
     const float ball_before = bx;
+    const float paddle_before = paddle_y[0];
+    clock_us += LINK_TIMEOUT_US - 1;
+    assert(connected(clock_us));
+    clock_us++;
+    game_tick(clock_us);
+    assert(state == ST_PAUSED && bx == ball_before && paddle_y[0] == paddle_before);
+    const uint64_t serve_remaining = serve_until_us - clock_us;
+
+    tick_with_tilt(0, 100000);
+    tick_with_tilt(0, LINK_TIMEOUT_US + 1); // An isolated packet cannot resume play.
+    tick_with_tilt(0, 100000);
+    tick_with_tilt(0, 100000);
+    assert(state == ST_PAUSED && bx == ball_before && score[0] == 0 && score[1] == 0);
+    tick_with_tilt(0, RESUME_STABLE_US - 200000);
+    assert(state == ST_PLAYING && bx == ball_before);
+    assert(serve_until_us - clock_us == serve_remaining);
+
+    // Detect a complete outage even if the link came back before the next game tick.
     tick_with_tilt(0, LINK_TIMEOUT_US + 1);
     assert(state == ST_PAUSED && bx == ball_before);
-    for (unsigned i = 0; i < 4; i++) {
-        tick_with_tilt(0, 100000);
-        assert(state == ST_PAUSED && bx == ball_before);
-    }
-    for (unsigned i = 0; i < 15 && state == ST_PAUSED; i++) {
-        tick_with_tilt(0, 100000);
-    }
-    assert(state == ST_PLAYING && bx == ball_before);
-
-    clock_us += LINK_TIMEOUT_US + 1;
-    game_tick(clock_us);
-    assert(state == ST_PAUSED && bx == ball_before);
-    puts("PASS: CPU paddle, human tilt, and one-controller pause/recovery");
+    puts("PASS: fast pause, stable reconnect, frozen score/ball, and preserved serve");
 }
 
 static void check_haptic_routing(void) {
@@ -235,7 +243,52 @@ static void check_split_tft(void) {
     set_state(ST_PAUSED, clock_us);
     ui_update(clock_us);
     assert(pause_visible && court_pixel(40, 12) == TFT_WHITE);
+    assert(tft_draws == draws);
     puts("PASS: TFT score and live court, moving ball cleanup, and paused court");
+}
+
+static void check_tilt_sensitivity(void) {
+    const float travel = MATRIX_H - PADDLE_H;
+    ctrl.tilt_cdeg = -1000;
+    for (int i = 0; i < 24; i++) update_paddles();
+    assert(paddle_y[0] < 0.01f);
+
+    ctrl.tilt_cdeg = 500;
+    for (int i = 0; i < 24; i++) update_paddles();
+    assert(fabsf(paddle_y[0] - travel * 0.75f) < 0.01f);
+
+    ctrl.tilt_cdeg = 1000;
+    for (int i = 0; i < 24; i++) update_paddles();
+    assert(paddle_y[0] > travel - 0.01f);
+    puts("PASS: 10 degrees reaches either paddle limit and 5 degrees moves halfway from center");
+}
+
+static void check_stationary_pause(void) {
+    tick_with_tilt(0, TICK_US);
+    new_game(clock_us);
+    serve_until_us = clock_us + 10000000;
+    for (int i = 0; i < 29; i++) {
+        tick_with_tilt(0, 100000);
+        assert(state == ST_PLAYING);
+    }
+
+    tick_with_tilt(200, 100000); // Intentional motion restarts the timer.
+    for (int i = 0; i < 29; i++) {
+        tick_with_tilt(i % 2 ? 240 : 180, 100000);
+        assert(state == ST_PLAYING);
+    }
+    const float frozen_ball = bx, frozen_paddle = paddle_y[0];
+    tick_with_tilt(200, 100000);
+    assert(state == ST_PAUSED && pause_reason == PAUSE_STATIONARY);
+    assert(bx == frozen_ball && paddle_y[0] == frozen_paddle);
+    ui_update(clock_us);
+    assert(tilt_to_resume_visible);
+
+    tick_with_tilt(250, 100000);
+    assert(state == ST_PAUSED);
+    tick_with_tilt(350, 100000);
+    assert(state == ST_PLAYING && bx == frozen_ball);
+    puts("PASS: 3 seconds of steady tilt pauses, small jitter is ignored, and motion resumes");
 }
 
 int main(void) {
@@ -245,5 +298,7 @@ int main(void) {
     check_scoring();
     check_return_to_menu();
     check_split_tft();
+    check_tilt_sensitivity();
+    check_stationary_pause();
     return 0;
 }

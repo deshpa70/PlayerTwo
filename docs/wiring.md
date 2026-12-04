@@ -103,7 +103,7 @@ The player cable carries three wires. The TX and RX names below are from the boa
 | GP9 RX | GP28 TX | Hit commands to P1 |
 | GND | GND | Signal reference |
 
-**Pass.** In the menu, level P1 and check that the red left paddle centers. Roll through roughly −30° and +30° and hold briefly at each end. Red should move to the top and bottom. Cyan and the white ball should remain centered. If red stays still, trace P1 GP8 to console GP29 and verify ground. Test the return wire in step 8.
+**Pass.** Level P1 and check that the red left paddle centers. Roll to roughly −10° and +10°. Red should reach the top and bottom. In the menu, cyan and the white ball remain centered. If red stays still, trace P1 GP8 to console GP29 and verify ground. Test the return wire in step 8.
 
 ## 6. Play against the CPU
 
@@ -113,7 +113,9 @@ The player cable carries three wires. The TX and RX names below are from the boa
 
 During a rally, leave the boards powered and lift only the handheld's tilt-signal wire at console GP29. Keep ground connected, then restore the tilt wire.
 
-**Pass.** After about 250 ms the matrix shows pause bars and the paddles, ball and score freeze. After reconnection, the tilt stream must be healthy for one second, followed by about half a second before the ball moves from its saved position. If the break fails to pause play, confirm you interrupted the handheld TX line.
+**Pass.** After about 120 ms without tilt packets, the paddles, ball and score freeze. The TFT keeps the court visible and shows **PAUSED - RECONNECT P1**. After about 300 ms of continuous tilt packets, the match resumes from the same position. Any remaining serve delay continues from where it paused. If the break fails to pause play, confirm you interrupted the handheld TX line.
+
+**Stillness check.** With the handheld connected, hold its tilt steady for 3 seconds during play. The TFT should show **PAUSED - TILT TO RESUME** with the court frozen. Change the tilt by at least about 1° to resume. Small sensor fluctuations are ignored.
 
 ## 8. Add the haptic driver and motor
 

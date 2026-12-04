@@ -18,6 +18,7 @@ TARGETS = {
     "console": ("console", "player_two_console"),
     "matrix_scan": ("console", "matrix_scan"),
     "matrix_gpio_test": ("console", "matrix_gpio_test"),
+    "spi_bench": ("console", "spi_bench"),
 }
 
 
