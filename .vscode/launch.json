@@ -12,11 +12,11 @@
             "type": "platformio-debug",
             "request": "launch",
             "name": "PIO Debug",
-            "executable": "/Users/rohan/Documents/PlayerTwo/.pio/build/proton/firmware.elf",
+            "executable": "/Users/zzst/Documents/ECE362/PlayerTwo/.pio/build/proton/firmware.elf",
             "projectEnvName": "proton",
-            "toolchainBinDir": "/Users/rohan/.platformio/packages/toolchain-gccarmnoneeabi/bin",
+            "toolchainBinDir": "/Users/zzst/.platformio/packages/toolchain-gccarmnoneeabi/bin",
             "internalConsoleOptions": "openOnSessionStart",
-            "svdPath": "/Users/rohan/.platformio/platforms/raspberrypi/misc/svd/rp2350.svd",
+            "svdPath": "/Users/zzst/.platformio/platforms/raspberrypi/misc/svd/rp2350.svd",
             "preLaunchTask": {
                 "type": "PlatformIO",
                 "task": "Pre-Debug"
@@ -26,21 +26,21 @@
             "type": "platformio-debug",
             "request": "launch",
             "name": "PIO Debug (skip Pre-Debug)",
-            "executable": "/Users/rohan/Documents/PlayerTwo/.pio/build/proton/firmware.elf",
+            "executable": "/Users/zzst/Documents/ECE362/PlayerTwo/.pio/build/proton/firmware.elf",
             "projectEnvName": "proton",
-            "toolchainBinDir": "/Users/rohan/.platformio/packages/toolchain-gccarmnoneeabi/bin",
+            "toolchainBinDir": "/Users/zzst/.platformio/packages/toolchain-gccarmnoneeabi/bin",
             "internalConsoleOptions": "openOnSessionStart",
-            "svdPath": "/Users/rohan/.platformio/platforms/raspberrypi/misc/svd/rp2350.svd"
+            "svdPath": "/Users/zzst/.platformio/platforms/raspberrypi/misc/svd/rp2350.svd"
         },
         {
             "type": "platformio-debug",
             "request": "launch",
             "name": "PIO Debug (without uploading)",
-            "executable": "/Users/rohan/Documents/PlayerTwo/.pio/build/proton/firmware.elf",
+            "executable": "/Users/zzst/Documents/ECE362/PlayerTwo/.pio/build/proton/firmware.elf",
             "projectEnvName": "proton",
-            "toolchainBinDir": "/Users/rohan/.platformio/packages/toolchain-gccarmnoneeabi/bin",
+            "toolchainBinDir": "/Users/zzst/.platformio/packages/toolchain-gccarmnoneeabi/bin",
             "internalConsoleOptions": "openOnSessionStart",
-            "svdPath": "/Users/rohan/.platformio/platforms/raspberrypi/misc/svd/rp2350.svd",
+            "svdPath": "/Users/zzst/.platformio/platforms/raspberrypi/misc/svd/rp2350.svd",
             "loadMode": "manual"
         }
     ]
