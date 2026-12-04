@@ -1,5 +1,5 @@
 //Player Two-console firmware
-//core 0:UART from 2 controllers, game logic, TFT menu/score, SD stats
+//core 0:P1 controller UART, game logic, TFT menu/score
 //core 1:HUB75 matrix refresh (PIO)
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,7 +13,6 @@
 #include "protocol.h"
 #include "hub75.h"
 #include "ili9341.h"
-#include "sd_stats.h"
 
 //tunables
 #define PADDLE_H 8
@@ -21,12 +20,13 @@
 #define WIN_SCORE 7
 #define TILT_RANGE_CDEG 3000//+/-30 deg sweeps full paddle travel
 #define TILT_INVERT 0//1 = flip direction
-#define START_TILT_CDEG 4000//both players tilt past 40 deg
+#define START_TILT_CDEG 4000//P1 tilts past 40 deg
 #define START_HOLD_US 800000//for this long to start
 #define LINK_TIMEOUT_US 250000//no frames for this long=>controller unplugged
 #define RESUME_DELAY_US 1000000
 #define BALL_SPEED_START 0.8f
 #define BALL_SPEED_MAX 2.0f
+#define CPU_PADDLE_SPEED 0.4f//pixels per game tick
 #define TICK_US 16667//60 Hz game tick
 
 typedef enum {
@@ -37,16 +37,16 @@ typedef enum {
 } state_t;
 
 typedef struct {
-    uart_inst_t *uart;
     pp_parser_t parser;
     int16_t tilt_cdeg;
     uint64_t last_rx_us, stream_since_us;
     uint8_t tx_seq;
 } ctrl_t;
 
-static ctrl_t ctrl[2];
-static stats_t stats;
-static bool stats_saved;
+static ctrl_t ctrl;
+static struct {
+    uint32_t games, p1_wins, cpu_wins, best_rally, total_hits;
+} stats;
 
 static state_t state = ST_MENU;
 static int score[2];
@@ -54,59 +54,49 @@ static float paddle_y[2] = {12, 12};
 static float bx, by, bvx, bvy;
 static uint32_t rally, hits_game, best_rally_game;
 static uint64_t serve_until_us, hold_start_us, state_since_us;
+static bool hold_consumed;
 static int winner;
 
-//controllers
+//P1 controller
 static void uart_setup(void) {
-    ctrl[0].uart = CTRL1_UART;
-    ctrl[1].uart = CTRL2_UART;
-
     uart_init(CTRL1_UART, PP_BAUD);
-    uart_init(CTRL2_UART, PP_BAUD);
 
     gpio_set_function(CTRL1_TX, UART_FUNCSEL_NUM(CTRL1_UART, CTRL1_TX));
     gpio_set_function(CTRL1_RX, UART_FUNCSEL_NUM(CTRL1_UART, CTRL1_RX));
-    gpio_set_function(CTRL2_TX, UART_FUNCSEL_NUM(CTRL2_UART, CTRL2_TX));
-    gpio_set_function(CTRL2_RX, UART_FUNCSEL_NUM(CTRL2_UART, CTRL2_RX));
 
-    for (int i = 0; i < 2; i++) {
-        uart_set_format(ctrl[i].uart, 8, 1, UART_PARITY_NONE);
-        uart_set_fifo_enabled(ctrl[i].uart, true);
-    }
+    uart_set_format(CTRL1_UART, 8, 1, UART_PARITY_NONE);
+    uart_set_fifo_enabled(CTRL1_UART, true);
 }
 
-static void poll_controllers(void) {
-    for (int i = 0; i < 2; i++) {
-        while (uart_is_readable(ctrl[i].uart)) {
-            pp_frame_t f;
+static void poll_controller(void) {
+    while (uart_is_readable(CTRL1_UART)) {
+        pp_frame_t f;
 
-            if (pp_parse_byte(&ctrl[i].parser, uart_getc(ctrl[i].uart), &f) &&
-                f.type == PP_TILT) {
-                uint64_t now = time_us_64();
-                if (!ctrl[i].last_rx_us || now - ctrl[i].last_rx_us >= LINK_TIMEOUT_US) {
-                    ctrl[i].stream_since_us = now;
-                }
-                ctrl[i].tilt_cdeg = (int16_t)(f.a | (f.b << 8));
-                ctrl[i].last_rx_us = now;
+        if (pp_parse_byte(&ctrl.parser, uart_getc(CTRL1_UART), &f) &&
+            f.type == PP_TILT) {
+            uint64_t now = time_us_64();
+            if (!ctrl.last_rx_us || now - ctrl.last_rx_us >= LINK_TIMEOUT_US) {
+                ctrl.stream_since_us = now;
             }
+            ctrl.tilt_cdeg = (int16_t)(f.a | (f.b << 8));
+            ctrl.last_rx_us = now;
         }
     }
 }
 
-static bool connected(int i, uint64_t now) {
-    return ctrl[i].last_rx_us != 0 &&
-           (now - ctrl[i].last_rx_us) < LINK_TIMEOUT_US;
+static bool connected(uint64_t now) {
+    return ctrl.last_rx_us != 0 && now - ctrl.last_rx_us < LINK_TIMEOUT_US;
 }
 
-static void send_frame(int i, uint8_t type, uint8_t a) {
+static void send_frame(uint8_t type, uint8_t a) {
     uint8_t pkt[PP_FRAME_LEN];
 
-    pp_encode(pkt, type, a, 0, ctrl[i].tx_seq++);
-    uart_write_blocking(ctrl[i].uart, pkt, PP_FRAME_LEN);
+    pp_encode(pkt, type, a, 0, ctrl.tx_seq++);
+    uart_write_blocking(CTRL1_UART, pkt, PP_FRAME_LEN);
 }
 
-static void haptic(int i, uint8_t fx) {
-    send_frame(i, PP_HAPTIC, fx);
+static void haptic(uint8_t fx) {
+    send_frame(PP_HAPTIC, fx);
 }
 
 //game
@@ -132,6 +122,8 @@ static void new_game(uint64_t now) {
 
     hits_game = 0;
     best_rally_game = 0;
+    hold_start_us = 0;
+    hold_consumed = false;
 
     serve((rand() & 1) ? 1 : -1, now);
     set_state(ST_PLAYING, now);
@@ -145,7 +137,7 @@ static void end_game(int w, uint64_t now) {
     if (w == 0) {
         stats.p1_wins++;
     } else {
-        stats.p2_wins++;
+        stats.cpu_wins++;
     }
 
     if (best_rally_game > stats.best_rally) {
@@ -153,47 +145,49 @@ static void end_game(int w, uint64_t now) {
     }
 
     stats.total_hits += hits_game;
-    stats_saved = stats_save(&stats);
-
-    haptic(w, FX_WIN);
-    haptic(1 - w, FX_LOSE);
+    haptic(w == 0 ? FX_WIN : FX_LOSE);
 
     set_state(ST_GAMEOVER, now);
 }
 
 static void update_paddles(void) {
-    for (int i = 0; i < 2; i++) {
-        float t = ctrl[i].tilt_cdeg;
+    float t = ctrl.tilt_cdeg;
 
-        if (TILT_INVERT) {
-            t = -t;
-        }
-
-        float n = (t + TILT_RANGE_CDEG) / (2.0f * TILT_RANGE_CDEG);
-
-        if (n < 0) n = 0;
-        if (n > 1) n = 1;
-
-        float target = n * (MATRIX_H - PADDLE_H);
-        paddle_y[i] += (target - paddle_y[i]) * 0.35f;//low-pass smoothing
+    if (TILT_INVERT) {
+        t = -t;
     }
+
+    float travel = MATRIX_H - PADDLE_H;
+    float n = (t + TILT_RANGE_CDEG) / (2.0f * TILT_RANGE_CDEG);
+    n = fminf(1, fmaxf(0, n));
+    paddle_y[0] += (n * travel - paddle_y[0]) * 0.35f;//low-pass smoothing
+
+    //Track the incoming ball and recenter when it moves away.
+    float target = (state == ST_PLAYING && bvx > 0) ?
+                   by + 1 - PADDLE_H / 2.0f : travel / 2;
+    target = fminf(travel, fmaxf(0, target));
+    float delta = target - paddle_y[1];
+    paddle_y[1] += fminf(CPU_PADDLE_SPEED, fmaxf(-CPU_PADDLE_SPEED, delta));
 }
 
 static bool start_gesture(uint64_t now) {
-    bool both = connected(0, now) && connected(1, now) &&
-                abs(ctrl[0].tilt_cdeg) > START_TILT_CDEG &&
-                abs(ctrl[1].tilt_cdeg) > START_TILT_CDEG;
-
-    if (!both) {
+    if (!connected(now) || abs(ctrl.tilt_cdeg) <= START_TILT_CDEG) {
         hold_start_us = 0;
+        hold_consumed = false;
         return false;
     }
 
-    if (!hold_start_us) {
+    if (!hold_start_us || hold_start_us < ctrl.stream_since_us) {
         hold_start_us = now;
+        hold_consumed = false;
     }
 
-    return (now - hold_start_us) > START_HOLD_US;
+    if (hold_consumed || now - hold_start_us < START_HOLD_US) {
+        return false;
+    }
+
+    hold_consumed = true;
+    return true;
 }
 
 static void step_ball(uint64_t now) {
@@ -251,7 +245,9 @@ static void step_ball(uint64_t now) {
                 best_rally_game = rally;
             }
 
-            haptic(p, FX_HIT);
+            if (left) {
+                haptic(FX_HIT);
+            }
         }
     }
 
@@ -267,7 +263,9 @@ static void step_ball(uint64_t now) {
 
     if (scorer >= 0) {
         score[scorer]++;
-        haptic(scorer, FX_SCORE);
+        if (scorer == 0) {
+            haptic(FX_SCORE);
+        }
 
         if (score[scorer] >= WIN_SCORE) {
             end_game(scorer, now);
@@ -278,22 +276,19 @@ static void step_ball(uint64_t now) {
 }
 
 static void game_tick(uint64_t now) {
-    bool c0 = connected(0, now);
-    bool c1 = connected(1, now);
+    bool p1_connected = connected(now);
 
     switch (state) {
         case ST_MENU:
             update_paddles();
             if (start_gesture(now)) {
-                hold_start_us = 0;
                 new_game(now);
             }
             break;
 
         case ST_PLAYING:
             //A controller can reconnect between game ticks after a full timeout.
-            if (!c0 || !c1 || ctrl[0].stream_since_us > state_since_us ||
-                ctrl[1].stream_since_us > state_since_us) {
+            if (!p1_connected || ctrl.stream_since_us > state_since_us) {
                 set_state(ST_PAUSED, now);//cable pulled->pause
                 break;
             }
@@ -303,8 +298,7 @@ static void game_tick(uint64_t now) {
             break;
 
         case ST_PAUSED:
-            if (c0 && c1 && now - ctrl[0].stream_since_us >= RESUME_DELAY_US &&
-                now - ctrl[1].stream_since_us >= RESUME_DELAY_US) {
+            if (p1_connected && now - ctrl.stream_since_us >= RESUME_DELAY_US) {
                 serve_until_us = now + 500000;
                 set_state(ST_PLAYING, now);
             }
@@ -312,7 +306,6 @@ static void game_tick(uint64_t now) {
 
         case ST_GAMEOVER:
             if (now - state_since_us > 2000000 && start_gesture(now)) {
-                hold_start_us = 0;
                 set_state(ST_MENU, now);
             }
             break;
@@ -420,19 +413,18 @@ static void ui_line(int slot, int x, int y, int scale, uint16_t fg,
     ui_cache[slot][sizeof ui_cache[slot] - 1] = '\0';
 
     tft_text(x, y, out, scale, fg, TFT_BLACK);
-    poll_controllers();
+    poll_controller();
 }
 
 static void ui_update(uint64_t now) {
-    bool c0 = connected(0, now);
-    bool c1 = connected(1, now);
+    bool p1_connected = connected(now);
 
     if (state != ui_state) {
         //Init clears the menu background. Drain UART between strips on later screens.
         if (ui_state != (state_t)-1) {
             for (int y = 0; y < TFT_H; y += 16) {
                 tft_fill_rect(0, y, TFT_W, 16, TFT_BLACK);
-                poll_controllers();
+                poll_controller();
             }
         }
         ui_state = state;
@@ -442,13 +434,13 @@ static void ui_update(uint64_t now) {
     switch (state) {
         case ST_MENU:
             ui_line(0, 40, 10, 4, TFT_WHITE, 10, "PLAYER TWO");
-            ui_line(1, 16, 56, 2, TFT_YELLOW, 23, "BOTH TILT HARD TO START");
-            ui_line(2, 16, 88, 2, TFT_RED, 22, "P1 %s", c0 ? "READY" : "NOT CONNECTED");
-            ui_line(3, 16, 112, 2, TFT_CYAN, 22, "P2 %s", c1 ? "READY" : "NOT CONNECTED");
+            ui_line(1, 16, 56, 2, TFT_YELLOW, 23, "HOLD TILT TO START");
+            ui_line(2, 16, 88, 2, TFT_RED, 22, "P1 %s", p1_connected ? "READY" : "NOT CONNECTED");
+            ui_line(3, 16, 112, 2, TFT_CYAN, 22, "CPU OPPONENT");
             ui_line(4, 16, 152, 2, TFT_GREY, 22, "GAMES PLAYED  %lu",
                     (unsigned long)stats.games);
-            ui_line(5, 16, 182, 1, TFT_GREY, 22, "P1 WINS %lu P2 WINS %lu",
-                    (unsigned long)stats.p1_wins, (unsigned long)stats.p2_wins);
+            ui_line(5, 16, 182, 1, TFT_GREY, 22, "P1 WINS %lu CPU WINS %lu",
+                    (unsigned long)stats.p1_wins, (unsigned long)stats.cpu_wins);
             ui_line(6, 16, 204, 2, TFT_GREY, 22, "BEST RALLY    %lu",
                     (unsigned long)stats.best_rally);
             break;
@@ -461,26 +453,25 @@ static void ui_update(uint64_t now) {
                     (unsigned long)hits_game);
             ui_line(3, 40, 180, 2, TFT_GREY, 10, "BEST %lu",
                     (unsigned long)best_rally_game);
+            ui_line(4, 106, 64, 2, TFT_GREY, 9, "P1 VS CPU");
             break;
 
         case ST_PAUSED:
             ui_line(0, 88, 24, 4, TFT_YELLOW, 6, "PAUSED");
             ui_line(1, 16, 100, 2, TFT_RED, 12, "%s",
-                    c0 ? "P1 OK" : "P1 UNPLUGGED");
-            ui_line(2, 16, 148, 2, TFT_CYAN, 12, "%s",
-                    c1 ? "P2 OK" : "P2 UNPLUGGED");
+                    p1_connected ? "P1 OK" : "P1 UNPLUGGED");
+            ui_line(2, 16, 148, 2, TFT_CYAN, 12, "CPU OPPONENT");
             ui_line(3, 16, 200, 2, TFT_GREY, 22, "%s",
-                    (c0 && c1) ? "RESUMING..." : "RECONNECT CONTROLLER");
+                    p1_connected ? "RESUMING..." : "RECONNECT CONTROLLER");
             break;
 
         case ST_GAMEOVER:
-            ui_line(0, 76, 24, 4, winner == 0 ? TFT_RED : TFT_CYAN,
-                    8, "P%d WINS", winner + 1);
+            ui_line(0, winner == 0 ? 76 : 64, 24, 4, winner == 0 ? TFT_RED : TFT_CYAN,
+                    8, "%s WINS", winner == 0 ? "P1" : "CPU");
             ui_line(1, 124, 86, 4, TFT_WHITE, 3, "%d-%d", score[0], score[1]);
             ui_line(2, 16, 156, 1, TFT_GREY, 22, "HITS %lu  BEST RALLY %lu",
                     (unsigned long)hits_game, (unsigned long)best_rally_game);
-            if (!stats_saved) ui_line(4, 16, 180, 1, TFT_GREY, 17, "STATS IN RAM ONLY");
-            ui_line(3, 16, 204, 2, TFT_YELLOW, 22, "BOTH TILT TO CONTINUE");
+            ui_line(3, 16, 204, 2, TFT_YELLOW, 22, "HOLD TILT FOR MENU");
             break;
     }
 }
@@ -493,17 +484,13 @@ int main(void) {
     tft_init();
     uart_setup();
 
-    if (sd_init()) {
-        stats_load(&stats);
-    }//missing card is fine: stats just won't persist
-
     srand((unsigned)time_us_32());
 
     uint64_t next_tick = time_us_64();
     uint8_t beat = 0;
 
     while (true) {
-        poll_controllers();//keep UART FIFOs drained between ticks
+        poll_controller();//keep the UART FIFO drained between ticks
 
         uint64_t now = time_us_64();
 
@@ -521,8 +508,7 @@ int main(void) {
         render_matrix(now);
 
         if ((++beat % 3) == 0) {
-            send_frame(0, PP_PING, 0);
-            send_frame(1, PP_PING, 0);//~20 Hz heartbeat
+            send_frame(PP_PING, 0);//~20 Hz heartbeat
         }
 
         ui_update(now);

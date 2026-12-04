@@ -1,8 +1,8 @@
 # Player Two | Team handoff
 
-Two handheld Protons each read a tilt sensor and drive a vibration motor. The console Proton receives both tilt angles, runs Pong, draws the court on the RGB matrix, and shows the menu and statistics on the TFT. The console cable port determines which player is red (P1, left) or cyan (P2, right).
+One handheld Proton reads a tilt sensor and drives a vibration motor. You control the red paddle on the left, and the console controls the cyan paddle on the right. The console draws the court on the RGB matrix and shows the menu, score and statistics on the TFT.
 
-**Ready for the bench.** Both game images and the matrix diagnostic built for the Proton RP2350B. In host tests, each player won a 7–6 match, the TFT updated, and the console saved and reloaded the correct totals. All physical checks are still open. For assembly and signoff, use the companion **Player Two | Wiring and bench checks** (`docs/wiring.md` in the repository).
+For assembly and signoff, use [Player Two | Wiring and bench checks](docs/wiring.md). Run `sh tests/run-solo.sh` to check one-controller start, CPU paddle movement, disconnect recovery, scoring and haptic routing on a host computer.
 
 ## Where to work and what changed
 
@@ -10,10 +10,10 @@ Two handheld Protons each read a tilt sensor and drive a vibration motor. The co
 |---|---|---|
 | Board and pins · steps 1–2 | `common/proton.h`, `console/pins.h`, both CMake projects | Both builds target the RP2350B with 16 MB flash. Console TFT and SD use separate SPI ports. Startup levels and the shared hit-effect name were corrected. |
 | RGB matrix · step 3 | `console/hub75.c`, `hub75.h`, `hub75.pio`, `matrix_scan.c` | PIO clocks 64 columns per row pair. Core 1 switches display buffers between full scans. The diagnostic checks colors, row order and motion. |
-| Handhelds · steps 4, 5, 8 | `controller/main.c`, `common/protocol.h` | Both handhelds run one image. Each sends a signed roll angle only after a successful read. A paddle return sends one click to the handheld that hit the ball. The driver checks I2C writes and retries setup on a later command if needed. |
-| Match and links · steps 5–7 | `console/main.c` | Fixed hits after the ball had passed a paddle. First to seven wins. Losing either tilt stream freezes the match. Both streams must recover before play resumes. |
+| Handheld · steps 4, 5, 8 | `controller/main.c`, `common/protocol.h` | The handheld sends signed roll angles and vibrates when the player returns the ball. The driver checks I2C writes and retries setup on a later command if needed. |
+| Match and link · steps 5–7 | `console/main.c` | Hold the handheld past 40° for about a second to start a match against the CPU. First to seven wins. An interrupted tilt stream freezes play until the handheld reconnects. |
 | TFT · step 9 | `console/ili9341.c`, `ili9341.h`, UI in `console/main.c` | Replaced the ST7735 setup with Purdue’s setup for the kit’s MSP2202. The 320 × 240 display shows the menu, live score, pause status and results. |
-| SD and integration · steps 10–11 | `console/sd_stats.c`, `sd_stats.h`, match-end code in `console/main.c` | Games, wins per player, best rally and total hits persist on a dedicated card. Failed saves leave the game playable and show **STATS IN RAM ONLY**. Two simulated matches exercised game logic, TFT and storage together. |
+| Session stats · steps 10–11 | `console/main.c` | Games, wins, best rally and total hits stay in RAM until the console restarts. |
 
 ## Build and flash
 
@@ -24,7 +24,7 @@ platformio run -e proton --target upload
 platformio run -e console --target upload
 ```
 
-Use `proton` for each handheld and `console` for the game console.
+Use `proton` for the handheld and `console` for the game console.
 
 
 Run these commands from the project root using the lab’s PlatformIO installation and Pico SDK 2.2.
@@ -42,16 +42,14 @@ cmake --build controller/build --target player_two_controller
 |---|---|
 | Console for the matrix test | `console/build/matrix_scan.uf2` |
 | Console for gameplay | `console/build/player_two_console.uf2` |
-| Both handhelds | `controller/build/player_two_controller.uf2` |
+| Handheld | `controller/build/player_two_controller.uf2` |
 
 ## What to show at checkoff
 
-1. **PIO** — On the matrix, show two independently moving paddles, the ball, and a point awarded to the opponent after a miss.
-2. **I2C** — Tilt one controller at a time. Return the ball once on each side so both players can feel their own paddle-hit click.
+1. **PIO** — On the matrix, show the player and CPU paddles, the ball, and a point awarded to the opponent after a miss.
+2. **I2C** — Tilt the controller to move the red paddle. Return the ball and feel the paddle-hit click.
 3. **SPI** — Show the TFT menu before play, compare its score to the matrix during the match, and show the winner and statistics at seven points.
-4. **UART** — During a rally, interrupt each handheld’s tilt link in turn. Show the frozen game, reconnect, and resume from the same position.
-
-For the proposal’s SD feature, reboot after a completed match and show the saved menu totals. Step 10 of the wiring guide includes the card-present and card-absent checks.
+4. **UART** — During a rally, interrupt the handheld’s tilt link. Show the frozen game, reconnect, and resume from the same position.
 
 ## Sources for the poster
 
