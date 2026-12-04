@@ -1,5 +1,28 @@
 # Player Two | Wiring and bench checks
 
+## Controller-only terminal tests
+
+Build with `pio run -e controller_bench` and flash
+`.pio/build/controller_bench/firmware.uf2`. With CMake, build the
+`controller_bench` target and flash `controller_bench.uf2`.
+Open the controller's USB serial port with `pio device monitor -e controller_bench`.
+The menu offers **1 Wiring**, **2 I2C and tilt**, **3 Rumble**, and **4 UART**.
+Use the normal controller image again when reconnecting to the game.
+
+Start with the wiring check. With USB and the console disconnected, check
+ground continuity, SDA/SCL routing, and shorts with a meter. Check the 3.3 V
+rail and polarity before attaching the breakouts. With power off, add a
+GP8-to-GP9 jumper for the optional UART loopback. Remove it before reconnecting
+the console. The loopback checks the handheld pins and framing. Use steps
+5–8 below for console wiring, player identity, disconnect recovery and rumble
+commands from the game.
+
+For negative checks, disconnect power before each change. Disconnect the
+BNO055 and expect option 2 to fail. Disconnect the DRV2605L and expect option
+3 to fail. Remove the UART jumper and expect option 4 to fail. Restore each
+connection and rerun its test. Option 3 confirms the driver accepted the
+command. Feel the motor pulse to verify its output wiring.
+
 Build one subsystem at a time. Steps 1–11 follow the firmware milestones. Each **Pass** describes something you can see, measure or feel. Mark a step complete after you observe it on the hardware. A working paddle confirms tilt data reaches the console. The paddle-hit test separately checks the return wire to the motor driver.
 
 ## 1. Identify the boards and firmware
@@ -69,6 +92,8 @@ Repeat this table on P1 and P2. Use the default BNO055 address 0x28 and mount th
 **Without an analyzer**, use the independent paddle checks in steps 5 and 6 to confirm each sensor and its outgoing link together.
 
 ## 5. Connect P1 and verify one paddle
+
+Upload the normal controller with `platformio run -e proton --target upload` while the probe is attached to P1. Attach the probe to the console and upload with `platformio run -e console --target upload`. Remove any GP8-to-GP9 loopback jumper from the handheld before connecting the player cable.
 
 Start with P2 disconnected. Each player cable carries three wires. The TX and RX names below are from the board named in that column.
 

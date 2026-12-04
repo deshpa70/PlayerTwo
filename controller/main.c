@@ -6,6 +6,10 @@
 #include "hardware/i2c.h"
 #include "hardware/uart.h"
 #include "protocol.h"
+#ifdef CONTROLLER_BENCH
+#include <stdio.h>
+#include "pico/stdio_usb.h"
+#endif
 
 //pin map shared by both handheld Protons
 #define I2C_PORT i2c0
@@ -122,7 +126,7 @@ static void uart_setup(void) {
     uart_set_fifo_enabled(UART_PORT, true);
 }
 
-int main(void) {
+static void setup(void) {
     i2c_init(I2C_PORT, 400 * 1000);
 
     gpio_set_function(PIN_SDA, GPIO_FUNC_I2C);
@@ -131,8 +135,108 @@ int main(void) {
     gpio_pull_up(PIN_SCL);
 
     uart_setup();
+}
 
+#ifdef CONTROLLER_BENCH
+static void tilt_test(void) {
+    int16_t flat, left, right, center;
+    puts("Hold the controller flat for the baseline (3 seconds).");
+    sleep_ms(3000);
+    if (!bno_init() || !bno_read_tilt(&flat)) {
+        puts("[FAIL] BNO055 initialization/read. Check 3V3, GND, GP4 SDA and GP5 SCL.");
+        return;
+    }
+    puts("[PASS] BNO055 responding. Roll left and hold (3 seconds).");
+    sleep_ms(3000);
+    if (!bno_read_tilt(&left)) goto read_failed;
+    puts("Roll right and hold (3 seconds).");
+    sleep_ms(3000);
+    if (!bno_read_tilt(&right)) goto read_failed;
+    puts("Return to the original flat position (3 seconds).");
+    sleep_ms(3000);
+    if (!bno_read_tilt(&center)) goto read_failed;
+    int l = left - flat, r = right - flat, c = center - flat;
+    printf("        Left %+d | Right %+d | Center %+d (0.01 degrees from baseline)\n", l, r, c);
+    puts(((l <= -1000 && r >= 1000) || (l >= 1000 && r <= -1000))
+         ? "[PASS] Opposite roll directions (at least 10 degrees each)."
+         : "[FAIL] Roll directions. Check sensor mounting and try rolling farther.");
+    puts(c >= -500 && c <= 500 ? "[PASS] Center within 5 degrees."
+                               : "[FAIL] Center differs by more than 5 degrees.");
+    return;
+
+read_failed:
+    puts("[FAIL] Lost BNO055 readings. Check the I2C connections.");
+}
+
+static void uart_test(void) {
+    while (uart_is_readable(UART_PORT)) uart_getc(UART_PORT);
+    for (unsigned seq = 0; seq < 100; seq++) {
+        uint8_t packet[PP_FRAME_LEN];
+        pp_parser_t parser = {0};
+        pp_frame_t frame = {0};
+        pp_encode(packet, PP_TILT, 0x48, 0xF4, seq);
+        uint64_t start = time_us_64();
+        uart_write_blocking(UART_PORT, packet, sizeof packet);
+        bool received = false;
+        while (time_us_64() - start < 10000 && !received) {
+            if (uart_is_readable(UART_PORT)) {
+                received = pp_parse_byte(&parser, uart_getc(UART_PORT), &frame);
+            }
+        }
+        if (!received || frame.type != PP_TILT || frame.a != 0x48 ||
+            frame.b != 0xF4 || frame.seq != seq) {
+            printf("[FAIL] UART frame %u. Check the GP8 to GP9 loopback jumper.\n", seq);
+            return;
+        }
+        sleep_until(from_us_since_boot(start + 10000));
+    }
+    puts("[PASS] Received 100 valid loopback frames at 10 ms intervals.");
+}
+
+int main(void) {
+    stdio_init_all();
+    setup();
+    while (!stdio_usb_connected()) sleep_ms(20);
+    while (true) {
+        puts("\nPlayerTwo | Controller bench");
+        puts("1  Wiring checklist    2  I2C and tilt    3  Rumble    4  UART loopback");
+        puts("Select 1-4.");
+        int key;
+        do { key = getchar(); } while (key < '1' || key > '4');
+        switch (key) {
+        case '1':
+            puts("[MANUAL] Power off before wiring or checking continuity.");
+            puts("Verify both breakout grounds and GP4->SDA, GP5->SCL.");
+            puts("Check for shorts and verify supply polarity and 3.3 V with a meter.");
+            puts("Connect the motor only to the DRV2605L motor outputs.");
+            puts("Console link: cross TX/RX and share ground. See docs/wiring.md.");
+            break;
+        case '2':
+            tilt_test();
+            break;
+        case '3':
+            if (drv_init() && drv_play(FX_HIT)) {
+                puts("[PASS] DRV2605L accepted rumble command.");
+                puts("[MANUAL] Feel one brief vibration. If absent, check motor wiring.");
+            } else {
+                puts("[FAIL] DRV2605L I2C. Check supply, ground, SDA and SCL.");
+            }
+            break;
+        case '4':
+            puts("A GP8->GP9 jumper must already be installed with console disconnected.");
+            puts("If not installed, power off, add it, then reopen the menu.");
+            puts("Press L to test or X to return.");
+            do { key = getchar(); } while (key != 'l' && key != 'L' && key != 'x' && key != 'X');
+            if (key == 'l' || key == 'L') uart_test();
+            break;
+        }
+    }
+}
+#else
+int main(void) {
+    setup();
     bool imu_ok = false;
+    sleep_ms(1);//DRV2605L requires at least 250 us after power-up
     bool drv_ok = drv_init();
 
     if (drv_ok) {
@@ -200,3 +304,4 @@ int main(void) {
         (void)linked;
     }
 }
+#endif
